@@ -1,8 +1,6 @@
-"""Run-level contracts: toggles, status and the LangGraph state superset."""
+"""Run-level contracts: toggles, status and the strict Pydantic run state."""
 
-from __future__ import annotations
-
-from typing import Any, TypedDict
+from typing import Any
 
 from pydantic import Field
 
@@ -30,30 +28,35 @@ class CheckToggles(StrictModel):
     available_checks: list[CheckKind] = Field(default_factory=list)
 
 
-class RunState(TypedDict, total=False):
-    """Minimal-but-complete LangGraph state shared by all pipeline nodes."""
+class RunState(StrictModel):
+    """Typed Pydantic state shared by pipeline nodes; unknown fields are rejected.
 
-    run_id: str
-    repo_path: str
-    dep: str
-    from_version: str
-    to_version: str
-    direction: Direction
-    status: RunStatus
-    toggles: CheckToggles
-    baseline: dict[str, Any]
-    research: ReleaseResearchOutput | None
-    repo_analysis: RepoAnalystOutput | None
-    impact: ImpactAnalystOutput | None
-    applied_changes: list[AppliedChange]
-    verification: VerificationOutput | None
-    evidence: list[Evidence]
-    warnings: list[WarningLabel]
-    gaps: list[str]
-    retries: dict[str, int]
-    attempts: int
-    decision: str | None
-    current_node: str | None
-    error: str | None
-    patch_path: str | None
-    original_tests_hash: str
+    All fields have safe defaults so a run can start empty. In-flight progress is
+    tracked with ``current_node`` (and a still-unset ``status``), not by adding
+    non-canonical values to :class:`RunStatus`.
+    """
+
+    run_id: str = ""
+    repo_path: str = ""
+    dep: str = ""
+    from_version: str = ""
+    to_version: str = ""
+    direction: Direction = Direction.SAME
+    status: RunStatus | None = None
+    toggles: CheckToggles = Field(default_factory=CheckToggles)
+    baseline: dict[str, Any] = Field(default_factory=dict)
+    research: ReleaseResearchOutput | None = None
+    repo_analysis: RepoAnalystOutput | None = None
+    impact: ImpactAnalystOutput | None = None
+    applied_changes: list[AppliedChange] = Field(default_factory=list)
+    verification: VerificationOutput | None = None
+    evidence: list[Evidence] = Field(default_factory=list)
+    warnings: list[WarningLabel] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    retries: dict[str, int] = Field(default_factory=dict)
+    attempts: int = 0
+    decision: str | None = None
+    current_node: str | None = None
+    error: str | None = None
+    patch_path: str | None = None
+    original_tests_hash: str = ""

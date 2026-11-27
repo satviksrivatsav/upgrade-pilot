@@ -63,11 +63,8 @@ class FailureClass(str, Enum):
 
 
 class RunStatus(str, Enum):
-    """Terminal run statuses plus the in-flight states used by the graph."""
+    """The five binding terminal statuses; in-flight state lives in RunState."""
 
-    PENDING = "pending"
-    RUNNING = "running"
-    AWAITING_APPROVAL = "awaiting_approval"
     SUCCESS = "success"
     SUCCESS_WITH_WARNINGS = "success-with-warnings"
     NEEDS_MANUAL_REVIEW = "needs-manual-review"

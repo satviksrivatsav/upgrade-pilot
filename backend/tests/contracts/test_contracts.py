@@ -1,7 +1,7 @@
 """Contract vocabulary: JSON round trips, enum values, required fields, strictness."""
 
 from enum import Enum
-from typing import get_type_hints, is_typeddict
+from typing import get_type_hints
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -196,6 +196,7 @@ def sample_models() -> list[BaseModel]:
             verification_result="passed",
         ),
         CheckToggles(),
+        RunState(),
     ]
 
 
@@ -236,15 +237,13 @@ def test_enum_values(enum_cls: type[Enum], expected: set[str]) -> None:
 
 
 def test_run_status_values() -> None:
-    canonical = {
+    assert {member.value for member in RunStatus} == {
         "success",
         "success-with-warnings",
         "needs-manual-review",
         "cancelled",
         "error",
     }
-
-    assert canonical <= {member.value for member in RunStatus}
     assert RunStatus.SUCCESS.value == "success"
     assert RunStatus.SUCCESS_WITH_WARNINGS.value == "success-with-warnings"
     assert RunStatus.NEEDS_MANUAL_REVIEW.value == "needs-manual-review"
@@ -309,8 +308,9 @@ def test_available_checks_constant() -> None:
     assert set(AVAILABLE_CHECKS) == set(CheckKind)
 
 
-def test_run_state_is_typed_dict_with_run_fields() -> None:
-    assert is_typeddict(RunState)
+def test_run_state_is_strict_pydantic_model_with_run_fields() -> None:
+    assert issubclass(RunState, BaseModel)
+    assert RunState.model_config.get("extra") == "forbid"
 
     hints = get_type_hints(RunState)
     expected = {
@@ -322,6 +322,14 @@ def test_run_state_is_typed_dict_with_run_fields() -> None:
         "direction",
         "status",
         "toggles",
+        "current_node",
     }
 
     assert expected <= hints.keys()
+
+    state = RunState(run_id="run-1", status=RunStatus.SUCCESS)
+    assert state.run_id == "run-1"
+    assert state.status is RunStatus.SUCCESS
+
+    with pytest.raises(ValidationError):
+        RunState.model_validate({"unexpected": "not allowed"})
