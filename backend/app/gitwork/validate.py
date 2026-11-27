@@ -12,7 +12,7 @@ MAIN = "main"
 
 
 def validate_repo(path: str | Path) -> RepoInfo:
-    """Require: is git, has local ``main``, is clean, and is uv-managed.
+    """Require: is git, has local ``main`` checked out and clean, and is uv-managed.
 
     Every refusal is a :class:`RepoValidationError` with a clear reason; nothing
     is fetched, cloned, or otherwise changed in the repository.
@@ -29,7 +29,13 @@ def validate_repo(path: str | Path) -> RepoInfo:
 
     repo = Path(gitcmd.git_output(candidate, "rev-parse", "--show-toplevel")).resolve()
     has_main = gitcmd.run_git(
-        repo, "show-ref", "--verify", "--quiet", f"refs/heads/{MAIN}", check=False
+        repo,
+        "show-ref",
+        "--verify",
+        "--quiet",
+        "--",
+        f"refs/heads/{MAIN}",
+        check=False,
     )
     if has_main.returncode != 0:
         raise RepoValidationError(f"repository {repo} has no local '{MAIN}' branch")
@@ -42,12 +48,23 @@ def validate_repo(path: str | Path) -> RepoInfo:
             f"untracked files): {preview}"
         )
 
+    checked_out = gitcmd.git_output(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    if checked_out != MAIN:
+        raise RepoValidationError(
+            f"repository {repo} must have clean {MAIN} checked out "
+            f"(currently on {checked_out!r})"
+        )
+
     for required in ("pyproject.toml", "uv.lock"):
         if not (repo / required).is_file():
             raise RepoValidationError(
                 f"repository {repo} is not uv-managed: missing {required} at root"
             )
 
+    # Capture the original checkout itself so original_tree_untouched() compares
+    # against what was validated, not an abstract main ref.
     return RepoInfo(
-        path=repo, main_branch=MAIN, head=gitcmd.git_output(repo, "rev-parse", MAIN)
+        path=repo,
+        main_branch=MAIN,
+        head=gitcmd.git_output(repo, "rev-parse", "HEAD"),
     )

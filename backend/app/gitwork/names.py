@@ -10,10 +10,17 @@ _DASHES = re.compile(r"-+")
 _DOTS = re.compile(r"\.{2,}")
 
 
+def _check_ref_suffix(value: str, label: str) -> None:
+    # These are the suffix rules git check-ref-format enforces on ref components.
+    if ".." in value or value.endswith((".", "-", ".lock")):
+        raise ValueError(f"invalid {label} for git ref: {value!r}")
+
+
 def validate_run_id(run_id: str) -> str:
-    """Require a single safe path segment; no ``..``, slashes or git metachars."""
-    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id) or ".." in run_id:
+    """Require a single safe path segment and a valid final git ref component."""
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
         raise ValueError(f"invalid run_id for git worktree: {run_id!r}")
+    _check_ref_suffix(run_id, "run_id")
     return run_id
 
 
@@ -27,6 +34,7 @@ def sanitize(value: str, label: str) -> str:
     cleaned = cleaned.strip("-.")
     if not cleaned:
         raise ValueError(f"{label} has no usable characters: {value!r}")
+    _check_ref_suffix(cleaned, label)
     return cleaned
 
 

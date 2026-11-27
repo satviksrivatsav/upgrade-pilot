@@ -11,6 +11,7 @@ import pytest
 
 from app.config import Settings
 from app.gitwork import (
+    GitError,
     RepoLockError,
     RepoValidationError,
     UnsafeOperationError,
@@ -23,6 +24,7 @@ from app.gitwork import (
     snapshot,
     validate_repo,
 )
+from app.gitwork.gitcmd import run_git
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -72,7 +74,22 @@ def test_validate_repo_accepts_clean_uv_main_repo(uv_repo: Path) -> None:
     info = validate_repo(uv_repo)
     assert info.path == uv_repo.resolve()
     assert info.main_branch == "main"
-    assert info.head == git(uv_repo, "rev-parse", "main").stdout.strip()
+    # head is the validated original checkout, not an abstract main ref.
+    assert info.head == git(uv_repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_validate_repo_requires_main_checked_out(uv_repo: Path) -> None:
+    git(uv_repo, "checkout", "-q", "-b", "feature")
+    (uv_repo / "NEXT.txt").write_text("ahead of main\n", encoding="utf-8")
+    git(uv_repo, "add", "-A")
+    git(uv_repo, "commit", "-qm", "ahead")
+    assert git(uv_repo, "status", "--porcelain").stdout == ""
+    assert (
+        git(uv_repo, "rev-parse", "HEAD").stdout.strip()
+        != git(uv_repo, "rev-parse", "main").stdout.strip()
+    )
+    with pytest.raises(RepoValidationError, match="main"):
+        validate_repo(uv_repo)
 
 
 @pytest.mark.parametrize("kind", ["modified", "untracked"])
@@ -177,6 +194,73 @@ def test_branch_name_rejects_unusable_dep(uv_repo: Path, settings: Settings) -> 
         create_worktree(uv_repo, "run-x", "!!!", "1", "2", settings=settings)
 
 
+@pytest.mark.parametrize(
+    "run_id", ["foo.lock", "foo.", "foo-", "foo..bar", ".hidden", "bad/id"]
+)
+def test_create_worktree_rejects_invalid_git_ref_run_id(
+    uv_repo: Path, settings: Settings, run_id: str
+) -> None:
+    with pytest.raises(ValueError, match="run_id"):
+        create_worktree(uv_repo, run_id, "requests", "1", "2", settings=settings)
+
+
+@pytest.mark.parametrize(
+    "base", ["--force", "-b", "--no-track", "origin/main", "HEAD", "../main"]
+)
+def test_create_worktree_rejects_unsafe_base(
+    uv_repo: Path, settings: Settings, base: str
+) -> None:
+    with pytest.raises(RuntimeError, match="base"):
+        create_worktree(
+            uv_repo, "run-base", "requests", "1", "2", base=base, settings=settings
+        )
+    assert not (settings.tmp_root / "upgrade-pilot" / "run-base").exists()
+    assert git(uv_repo, "status", "--porcelain").stdout == ""
+
+
+def test_create_worktree_accepts_local_commit_sha_base(
+    uv_repo: Path, settings: Settings
+) -> None:
+    sha = git(uv_repo, "rev-parse", "main").stdout.strip()
+    wt = create_worktree(
+        uv_repo, "run-sha", "requests", "1", "2", base=sha, settings=settings
+    )
+    assert wt.base == sha
+    assert wt.commit == sha
+    assert git(wt.path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == wt.branch
+
+
+@pytest.mark.parametrize(
+    "verb", ["push", "fetch", "pull", "clone", "remote", "merge", "rebase"]
+)
+def test_run_git_blocks_remote_subcommands(uv_repo: Path, verb: str) -> None:
+    with (
+        patch("app.gitwork.gitcmd.subprocess.run") as mocked,
+        pytest.raises(GitError, match="not allowed"),
+    ):
+        run_git(uv_repo, verb, "origin", "main")
+    mocked.assert_not_called()
+
+
+def test_default_tmp_root_is_outside_any_repo(
+    uv_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TMP_ROOT", raising=False)
+    root = Settings().tmp_root
+    assert root.is_absolute()
+    assert root.name == "upgrade-pilot-tmp"
+    assert not root.is_relative_to(uv_repo)
+
+
+def test_create_worktree_rejects_tmp_root_inside_repo(uv_repo: Path) -> None:
+    inside_repo = Settings(tmp_root=uv_repo / ".upgrade-pilot" / "tmp")
+    with pytest.raises(UnsafeOperationError, match="outside the original repository"):
+        create_worktree(
+            uv_repo, "run-inside", "requests", "1", "2", settings=inside_repo
+        )
+    assert git(uv_repo, "status", "--porcelain").stdout == ""
+
+
 def test_original_tree_untouched_after_create(
     uv_repo: Path, settings: Settings
 ) -> None:
@@ -259,7 +343,7 @@ def test_snapshot_restore_rolls_back_and_reports_changes(
     assert (wt.path / "README.md").read_text(encoding="utf-8") == "demo\n"
 
 
-def test_snapshot_dirtiness_is_reported_on_restore(
+def test_restore_dirty_snapshot_requires_explicit_force(
     uv_repo: Path, settings: Settings
 ) -> None:
     wt = make_worktree(uv_repo, settings)
@@ -267,10 +351,17 @@ def test_snapshot_dirtiness_is_reported_on_restore(
     snap = snapshot(wt)
     assert any("README.md" in item for item in snap.dirty)
 
-    result = restore(wt, snap)
+    with pytest.raises(UnsafeOperationError, match="uncommitted"):
+        restore(wt, snap)
+    # Refusing must not destroy the uncommitted content.
+    assert (wt.path / "README.md").read_text(encoding="utf-8") == "uncommitted\n"
+
+    result = restore(wt, snap, force=True)
     assert result.changed is True
+    assert git(wt.path, "rev-parse", "HEAD").stdout.strip() == snap.commit
     assert any("README.md" in item for item in result.dirty_paths)
     assert any("README.md" in item for item in result.dirty_at_snapshot)
+    assert (wt.path / "README.md").read_text(encoding="utf-8") == "demo\n"
 
 
 def test_restore_noop_reports_no_change(uv_repo: Path, settings: Settings) -> None:

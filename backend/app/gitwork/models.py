@@ -29,7 +29,7 @@ class Worktree:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Commit sha (and pre-snapshot dirtiness) captured for per-attempt rollback."""
+    """HEAD sha and porcelain names at snapshot time (uncommitted bytes are not stored)."""
 
     worktree_path: Path
     commit: str

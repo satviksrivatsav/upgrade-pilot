@@ -28,8 +28,15 @@ def snapshot(worktree: Worktree) -> Snapshot:
     return Snapshot(worktree_path=worktree.path.resolve(), commit=commit, dirty=dirty)
 
 
-def restore(worktree: Worktree, snap: Snapshot) -> RestoreResult:
-    """Hard-reset to the snapshot sha, clean untracked files, and report all of it."""
+def restore(
+    worktree: Worktree, snap: Snapshot, *, force: bool = False
+) -> RestoreResult:
+    """Hard-reset to the snapshot sha, clean untracked files, and report all of it.
+
+    A snapshot taken while the worktree was dirty is refused unless ``force``
+    is given: a hard reset cannot reconstruct uncommitted bytes, and silently
+    destroying them would violate the no-silent-revert rule.
+    """
     _ensure_managed_worktree(worktree)
     if snap.worktree_path.resolve() != worktree.path.resolve():
         raise UnsafeOperationError(
@@ -38,12 +45,22 @@ def restore(worktree: Worktree, snap: Snapshot) -> RestoreResult:
     if (
         not snap.commit
         or gitcmd.run_git(
-            worktree.path, "cat-file", "-e", f"{snap.commit}^{{commit}}", check=False
+            worktree.path,
+            "cat-file",
+            "-e",
+            "--",
+            f"{snap.commit}^{{commit}}",
+            check=False,
         ).returncode
         != 0
     ):
         raise UnsafeOperationError(
             f"snapshot commit not found in worktree: {snap.commit!r}"
+        )
+    if snap.dirty and not force:
+        raise UnsafeOperationError(
+            "snapshot was taken with uncommitted or untracked changes; restoring "
+            f"would discard them ({snap.dirty[0]}); pass force=True to discard explicitly"
         )
 
     before = gitcmd.git_output(worktree.path, "rev-parse", "HEAD")
@@ -57,10 +74,13 @@ def restore(worktree: Worktree, snap: Snapshot) -> RestoreResult:
                 worktree.path, "rev-list", f"{snap.commit}..{before}"
             ).splitlines()
         )
-    changed = before != snap.commit or bool(dirty_paths)
+    # A dirty snapshot's uncommitted content is discarded even with force=True,
+    # so that is a change relative to the captured state too.
+    changed = before != snap.commit or bool(dirty_paths) or bool(snap.dirty)
     if changed:
         # Ignored files (e.g. .venv) are intentionally kept by plain `git clean -fd`.
-        gitcmd.run_git(worktree.path, "reset", "--hard", snap.commit)
+        # Trailing `--` ends options so the sha can never be read as a flag.
+        gitcmd.run_git(worktree.path, "reset", "--hard", snap.commit, "--")
         gitcmd.run_git(worktree.path, "clean", "-fd")
     after = gitcmd.git_output(worktree.path, "rev-parse", "HEAD")
     return RestoreResult(

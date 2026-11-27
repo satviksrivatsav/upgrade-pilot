@@ -8,6 +8,18 @@ from pathlib import Path
 from app.gitwork.errors import GitError
 from app.gitwork.models import RepoInfo
 
+# Local-only service: these verbs are never allowed through this helper.
+_FORBIDDEN_SUBCOMMANDS = frozenset(
+    {"push", "fetch", "pull", "clone", "remote", "merge", "rebase"}
+)
+
+
+def _subcommand(args: tuple[str, ...]) -> str | None:
+    for arg in args:
+        if not arg.startswith("-"):
+            return arg
+    return None
+
 
 def as_repo_path(repo: str | Path | RepoInfo) -> Path:
     """Accept a :class:`RepoInfo` or a path without losing the repo top level."""
@@ -20,6 +32,9 @@ def run_git(
     cwd: str | Path, *args: str, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run ``git -C <cwd>`` with an argument list (never through a shell)."""
+    verb = _subcommand(args)
+    if verb in _FORBIDDEN_SUBCOMMANDS:
+        raise GitError(f"remote operation is not allowed: git {verb}")
     command = ["git", "-C", str(cwd), *args]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if check and result.returncode != 0:

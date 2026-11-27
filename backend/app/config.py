@@ -1,6 +1,7 @@
 """Environment-backed settings for the Upgrade Pilot service."""
 
 import os
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,7 +52,9 @@ class Settings:
         default_factory=_env_path("ARTIFACTS_ROOT", ".upgrade-pilot/artifacts")
     )
     tmp_root: Path = field(
-        default_factory=_env_path("TMP_ROOT", ".upgrade-pilot/tmp")
+        default_factory=_env_path(
+            "TMP_ROOT", str(Path(tempfile.gettempdir()) / "upgrade-pilot-tmp")
+        )
     )
     retry_budget: int = field(default_factory=lambda: _env_int("RETRY_BUDGET", 2))
     evidence_loop_budget: int = field(
