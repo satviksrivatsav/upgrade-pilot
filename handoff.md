@@ -2,27 +2,27 @@
 
 **Repo:** `/home/satvik/.local/share/opencode/worktree/e38422/upgradepilot`
 **Branch:** `upgradepilot-dev`
-**HEAD:** `0da3d93` feat: add Repository Analyst — AST + symbol resolution + sweep + unresolved (Task 8)
-**Parent:** `a31bce1` (Task 7 complete)
-**Status:** Clean working tree. Tasks 1–8 complete (203 passed, ruff clean, format clean).
+**HEAD:** `7426cfd` feat: add Mechanical API diff — snapshot + diff + download (Task 9)
+**Parent:** `0da3d93` (Task 8 complete)
+**Status:** Clean working tree. Tasks 1–9 complete (216 passed, ruff clean, format clean).
 
 ---
 
 ## Where it was left off
 
-**Last completed task: Task 8 — Repository Analyst (AST + symbol resolution + sweep + unresolved)** (commit `0da3d93`)
-- `backend/app/analysis/__init__.py`, `analyst.py`
-- `backend/tests/analysis/test_repo_analyst.py` — 17 TDD tests, all passing
-- `uv run pytest -q` → **203 passed** (186 prior + 17 new); ruff clean; ruff format clean
+**Last completed task: Task 9 — Mechanical API diff** (commit `7426cfd`)
+- `backend/app/apidiff/__init__.py`, `models.py`, `diff.py`
+- `backend/tests/apidiff/test_apidiff.py` — 13 TDD tests, all passing
+- `uv run pytest -q` → **216 passed** (203 prior + 13 new); ruff clean; ruff format clean
 
-**Next task: Task 9 — Mechanical API diff**
-- Files: Create `backend/app/apidiff/*`; test `backend/tests/apidiff/test_apidiff.py`
-- Interfaces: `download_version(dep, version) -> path`; `public_api(pkg_dir) -> APISnapshot` (modules, exports, signatures, defaults, classes, methods, deprecations); `diff_api(current, target) -> API_Diff{added, removed, changed, deprecated}`; works both directions; source="mechanical". Offline flagged.
-- Depends on Task 8 (`analyze_repo`) and Task 5 (uv layer for downloading wheels)
+**Next task: Task 10 — Release Researcher (sources + citations + offline)**
+- Files: Create `backend/app/research/*`; test `backend/tests/research/test_release_researcher.py`
+- Interfaces: `research(dep, from_version, to_version, direction) -> ReleaseResearchOutput`; fetch official migration guide + changelog + release notes (web; project repo; PyPI); cache; offline fallback flagged; `citations[]`; `breaking_changes[]` extracted; no-official-guide fallback; mechanical diff merged (Task 9); conflicts surfaced; **LLM proposals verified, not memory**.
+- Depends on Task 9 (`public_api`, `diff_api`, `download_version`) and Task 2 contracts (`ReleaseResearchOutput`, `BreakingChange`, `Citation`, `Confidence`, `Direction`)
 
 ---
 
-## Completed tasks (Tasks 1–8)
+## Completed tasks (Tasks 1–9)
 
 | Task | Commit(s) | Status |
 |------|-----------|--------|
@@ -34,6 +34,7 @@
 | 6 selection | 520c7bb | complete |
 | 7 baseline + checks discovery | a31bce1 | complete |
 | 8 Repository Analyst (AST + symbol resolution + sweep + unresolved) | 0da3d93 | complete |
+| 9 Mechanical API diff | 7426cfd | complete |
 
 **Spec:** `docs/superpowers/specs/2026-11-27-upgradepilot-design.md` (committed on branch)
 **Plan:** `docs/superpowers/plans/2026-11-27-upgradepilot.md` (committed on branch)
@@ -41,7 +42,7 @@
 
 ---
 
-## Key existing interfaces (built by Tasks 1–8, consumed by Task 9+)
+## Key existing interfaces (built by Tasks 1–9, consumed by Task 10+)
 
 - `backend/app/config.py` — `Settings`; `create_app(settings) -> FastAPI`
 - `backend/app/contracts/*.py` — Pydantic v2 StrictModel schemas (`RepoAnalystOutput`, `Usage`, `DynamicUsage`, `Confidence`, `UsageKind`, `CheckResult`, `FailureClass`, `FailureAnalysis`, `CheckToggles`, `RunStatus` = 5 canonical, `RunState` StrictModel extra=forbid)
@@ -52,6 +53,7 @@
 - `backend/app/versions/*` — `inspect_repo`, `list_libraries`, `current_version`, `available_versions`, `validate_manual_target`, `direction`, `SelectionConfirmation`, `check_already_at_target`
 - `backend/app/checks/*` — `discover_checks`, `conditional_toggles`, `run_checks`, `capture_baseline`, `Baseline`
 - `backend/app/analysis/*` — `analyze_repo(worktree, dep) -> RepoAnalystOutput` (AST scan; symbol resolution; re-exports; aliases; `from x import *`; text sweep; unresolved/dynamic flagged `unresolved=True` + confidence; project layout; checks-present via Task 7)
+- `backend/app/apidiff/*` — `public_api(pkg_dir, dep, version) -> APISnapshot` (modules, exports, signatures, defaults, classes, methods, deprecations; AST only, no import); `diff_api(current, target) -> APIDiff{added, removed, changed, changed_defaults, deprecated}` (both directions; source="mechanical"); `download_version(dep, version, index=None) -> Path | None` (offline flagged, never raised)
 
 ---
 
@@ -59,7 +61,7 @@
 
 ```
 uv sync                    # install deps (Py3.15, 51 pkgs)
-uv run pytest -q           # run all tests (currently 203 passed)
+uv run pytest -q           # run all tests (currently 216 passed)
 uv run ruff check .        # lint (clean)
 uv run ruff format --check app/  # format check
 ```
@@ -68,7 +70,7 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 ---
 
-## Deferred / minor items (do not block Task 9)
+## Deferred / minor items (do not block Task 10)
 
 - 17 pre-existing `langsmith` DeprecationWarnings in test output (not ours; no filter added)
 - `llm_api_key` in `Settings.__repr__` — consider `field(repr=False)`; fold into Task 22 secrets hardening
@@ -93,6 +95,6 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/.local/share/opencode/worktree/e38422/upgradepilot`
 2. Confirm `git status` is clean and branch is `upgradepilot-dev`
-3. `cd backend && uv run pytest -q` → expect 203 passed
-4. Start Task 9: write failing test in `backend/tests/apidiff/test_apidiff.py`, implement `backend/app/apidiff/*`, commit
+3. `cd backend && uv run pytest -q` → expect 216 passed
+4. Start Task 10: write failing test in `backend/tests/research/test_release_researcher.py`, implement `backend/app/research/*`, commit
 5. **Rewrite this `handoff.md` after each task/commit** to reflect current state
