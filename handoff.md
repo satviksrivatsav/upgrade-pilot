@@ -2,33 +2,29 @@
 
 **Repo:** `/home/satvik/.local/share/opencode/worktree/e38422/upgradepilot`
 **Branch:** `upgradepilot-dev`
-**HEAD:** `520c7bb` feat: add repo inspection, library listing, version selection, direction (Task 6)
-**Parent:** `9c7bb2c` (docs: add handoff.md)
-**Status:** Clean working tree. Tasks 1–6 complete (166 passed, ruff clean). Task 6 just committed.
+**HEAD:** `a31bce1` feat: add baseline capture, check discovery, conditional toggles (Task 7)
+**Parent:** `520c7bb` (Task 6 complete)
+**Status:** Clean working tree. Tasks 1–7 complete (186 passed, ruff clean, format clean).
 
 ---
 
 ## Where it was left off
 
-**Last completed task: Task 6 — selection** (commit `520c7bb`)
-- `backend/app/versions/__init__.py` + `backend/app/versions/selection.py`
-- `backend/tests/versions/test_selection.py` — 20 TDD tests, all passing
-- `uv run pytest -q` → **166 passed** (146 prior + 20 new); ruff clean; ruff format clean
+**Last completed task: Task 7 — baseline + checks discovery + conditional toggles** (commit `a31bce1`)
+- `backend/app/checks/__init__.py`, `discovery.py`, `runner.py`
+- `backend/tests/checks/test_checks.py` — 20 TDD tests, all passing
+- `uv run pytest -q` → **186 passed** (166 prior + 20 new); ruff clean; ruff format clean
 
-**Next task: Task 7 — Baseline + checks discovery + conditional toggles**
-- Files: Create `backend/app/checks/*`; test `backend/tests/checks/test_checks.py`
+**Next task: Task 8 — Repository Analyst (AST + symbol resolution + sweep + unresolved)**
+- Files: Create `backend/app/analysis/*`; test `backend/tests/analysis/test_repo_analyst.py`
 - Interfaces:
-  - `discover_checks(worktree) -> checks_present[]` (pytest cfg/tests; mypy/pyright cfg; ruff; lint; format)
-  - `conditional_toggles(checks_present)`
-  - `run_checks(worktree, kinds, toggles) -> list[CheckResult]`
-  - `capture_baseline(worktree) -> Baseline{results, pre_existing[], original_tests_hash}`
-  - originals-hash snapshot; restore baseline
-- Review Focus #2: baseline-red / original-modified test
-- Depends on Task 2 contracts (`CheckResult`, `FailureClass`, `FailureAnalysis`, `CheckToggles`)
+  - `analyze_repo(worktree, dep) -> RepoAnalystOutput` (AST scan; symbol resolution; re-exports; aliases; `from x import *`; text sweep; unresolved/dynamic flagged `unresolved=True` + confidence; project layout; checks-present via Task 7)
+- Review Focus #3: unresolved/dynamic usage surfaced with confidence, never skipped, counts as gap
+- Depends on Task 2 contracts (`RepoAnalystOutput`, `Usage`, `DynamicUsage`, `Confidence`, `UsageKind`) and Task 7 (`discover_checks`)
 
 ---
 
-## Completed tasks (Tasks 1–6)
+## Completed tasks (Tasks 1–7)
 
 | Task | Commit(s) | Status |
 |------|-----------|--------|
@@ -37,7 +33,8 @@
 | 3 RunStore + artifacts | 91c0cf2..c7530ae | complete, review clean |
 | 4 git/worktree manager | c7530ae..ea9e70f | complete, review clean |
 | 5 uv layer | ef89b9b | complete, **pending review** |
-| 6 selection | 520c7bb | complete, just committed |
+| 6 selection | 520c7bb | complete |
+| 7 baseline + checks discovery | a31bce1 | complete |
 
 **Spec:** `docs/superpowers/specs/2026-11-27-upgradepilot-design.md` (committed on branch)
 **Plan:** `docs/superpowers/plans/2026-11-27-upgradepilot.md` (committed on branch)
@@ -45,15 +42,16 @@
 
 ---
 
-## Key existing interfaces (built by Tasks 1–6, consumed by Task 7+)
+## Key existing interfaces (built by Tasks 1–7, consumed by Task 8+)
 
 - `backend/app/config.py` — `Settings`; `create_app(settings) -> FastAPI`
-- `backend/app/contracts/*.py` — Pydantic v2 StrictModel schemas (`CheckResult{kind,tool,passed,skipped,output,duration}`, `FailureClass`, `FailureAnalysis`, `CheckToggles{pytest,typecheck,static,lint,format}`, `RunStatus` = 5 canonical, `RunState` StrictModel extra=forbid)
+- `backend/app/contracts/*.py` — Pydantic v2 StrictModel schemas (`RepoAnalystOutput`, `Usage`, `DynamicUsage`, `Confidence`, `UsageKind`, `CheckResult`, `FailureClass`, `FailureAnalysis`, `CheckToggles`, `RunStatus` = 5 canonical, `RunState` StrictModel extra=forbid)
 - `backend/app/db/*` — `RunStore` async (`create_run`, `get`, `update_status`, `append_event`, `save_checkpoint`, `load_checkpoint`, `record_approval`, `list_runs`)
 - `backend/app/artifacts.py` — `Artifacts` (`write_json`, `write_text`, `path_for`)
 - `backend/app/gitwork/*` — `validate_repo`, `create_worktree`, `original_tree_untouched`, `cleanup`, `snapshot`, `restore`, `commit_attempt`
 - `backend/app/uv/*` — `read_current_version`, `list_dependencies`, `list_available_versions`, `upgrade_package`, `sync`, `preserve_pin_policy`, `preserve_python`, `run`
 - `backend/app/versions/*` — `inspect_repo`, `list_libraries`, `current_version`, `available_versions`, `validate_manual_target`, `direction`, `SelectionConfirmation`, `check_already_at_target`
+- `backend/app/checks/*` — `discover_checks`, `conditional_toggles`, `run_checks`, `capture_baseline`, `Baseline`
 
 ---
 
@@ -61,7 +59,7 @@
 
 ```
 uv sync                    # install deps (Py3.15, 51 pkgs)
-uv run pytest -q           # run all tests (currently 166 passed)
+uv run pytest -q           # run all tests (currently 186 passed)
 uv run ruff check .        # lint (clean)
 uv run ruff format --check app/  # format check
 ```
@@ -70,7 +68,7 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 ---
 
-## Deferred / minor items (do not block Task 7)
+## Deferred / minor items (do not block Task 8)
 
 - 17 pre-existing `langsmith` DeprecationWarnings in test output (not ours; no filter added)
 - `llm_api_key` in `Settings.__repr__` — consider `field(repr=False)`; fold into Task 22 secrets hardening
@@ -95,6 +93,6 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/.local/share/opencode/worktree/e38422/upgradepilot`
 2. Confirm `git status` is clean and branch is `upgradepilot-dev`
-3. `cd backend && uv run pytest -q` → expect 166 passed
-4. Start Task 7: write failing test in `backend/tests/checks/test_checks.py`, implement `backend/app/checks/*`, commit
+3. `cd backend && uv run pytest -q` → expect 186 passed
+4. Start Task 8: write failing test in `backend/tests/analysis/test_repo_analyst.py`, implement `backend/app/analysis/*`, commit
 5. **Rewrite this `handoff.md` after each task/commit** to reflect current state
