@@ -351,6 +351,56 @@ def test_gap_unresolved_usage() -> None:
     )  # unresolved raises severity
 
 
+def test_string_kind_usage_counts_as_gap_even_when_unresolved_false() -> None:
+    """kind=STRING + unresolved=false matching a symbol: surfaced, not applied, not sufficient."""
+    research, repo = _perfect()
+    repo = repo.model_copy(
+        update={
+            "usages": [
+                _usage(
+                    symbol="dep.Foo",
+                    kind=UsageKind.STRING,
+                    unresolved=False,
+                    snippet='x = "dep.Foo"',
+                )
+            ]
+        }
+    )
+    out = analyze_impact(research, repo)
+
+    assert out.sufficient is False
+    assert out.gaps  # string-kind usage counts as a gap
+    assert any("string" in g.lower() for g in out.gaps)
+    # no silent no-usage => no-change; surfaced; not counted as applied
+    assert "no change needed in this repo" not in out.impact_map[0].proposed_fix.lower()
+    assert out.impact_map[0].usages  # not silently dropped
+    assert any(w.kind == "gap" for w in out.warnings)
+
+
+def test_dynamic_kind_usage_counts_as_gap_even_when_unresolved_false() -> None:
+    """kind=DYNAMIC + unresolved=false matching a symbol: surfaced, not applied, not sufficient."""
+    research, repo = _perfect()
+    repo = repo.model_copy(
+        update={
+            "usages": [
+                _usage(
+                    symbol="dep.Foo",
+                    kind=UsageKind.DYNAMIC,
+                    unresolved=False,
+                    snippet="getattr(dep, 'Foo')",
+                )
+            ]
+        }
+    )
+    out = analyze_impact(research, repo)
+
+    assert out.sufficient is False
+    assert out.gaps
+    assert any("dynamic" in g.lower() for g in out.gaps)
+    assert "no change needed in this repo" not in out.impact_map[0].proposed_fix.lower()
+    assert out.impact_map[0].usages
+
+
 def test_gap_repo_dynamic_usages_surfaced() -> None:
     research, repo = _perfect()
     out = analyze_impact(

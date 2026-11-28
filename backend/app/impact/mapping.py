@@ -22,7 +22,9 @@ _RENAMED_TO = re.compile(
 )
 
 # Usages of these kinds cannot be resolved to a concrete applied change.
-_NON_RESOLVED_KINDS = {UsageKind.STRING, UsageKind.DYNAMIC}
+# usages of these kinds can never be pinned to a concrete applied change;
+# they are surfaced as gaps even when the unresolved flag is false
+NON_RESOLVED_KINDS = {UsageKind.STRING, UsageKind.DYNAMIC}
 
 
 def breaking_symbols(bc: BreakingChange) -> list[str]:
@@ -114,7 +116,7 @@ def map_usages(bc: BreakingChange, repo: RepoAnalystOutput) -> UsageMapping:
     for usage in usage_pool(repo):
         if not _matches(usage.symbol, syms):
             continue
-        if usage.unresolved or usage.kind in _NON_RESOLVED_KINDS:
+        if usage.unresolved or usage.kind in NON_RESOLVED_KINDS:
             result.unresolved.append(usage)
         else:
             result.resolved.append(usage)
@@ -126,7 +128,7 @@ def map_usages(bc: BreakingChange, repo: RepoAnalystOutput) -> UsageMapping:
 
 
 def repo_has_unresolved(repo: RepoAnalystOutput) -> bool:
-    """True if any usage in the repo is unresolved / dynamic / unverified."""
-    if any(u.unresolved for u in usage_pool(repo)):
+    """True if any usage is unresolved / string / dynamic / unverified (kind or flag)."""
+    if any(u.unresolved or u.kind in NON_RESOLVED_KINDS for u in usage_pool(repo)):
         return True
-    return any(d.unresolved for d in repo.dynamic_usages) or bool(repo.dynamic_usages)
+    return bool(repo.dynamic_usages)

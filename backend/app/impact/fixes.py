@@ -42,13 +42,26 @@ def proposed_fix(
     kind = bc.kind.strip().lower()
 
     if not applied:
+        if not usages:
+            return ProposedFix(
+                text=(
+                    f"No change needed in this repo: no usage of `{sym}` was mapped "
+                    f"for breaking change '{bc.id}' ({bc.summary.strip()}); "
+                    "it is not an applied change."
+                ),
+                concrete=True,
+            )
+        # matching usage(s) exist but are not statically resolved to a concrete
+        # applied change (kind=string/dynamic or unresolved): NOT no-usage =>
+        # no-change; surfaced as a gap; manual review.
         return ProposedFix(
             text=(
-                f"No change needed in this repo: no usage of `{sym}` was mapped "
-                f"for breaking change '{bc.id}' ({bc.summary.strip()}); "
-                "it is not an applied change."
+                f"Usage(s) of `{sym}` at {_locations(usages)} are not statically "
+                "resolvable (kind=string/dynamic or unresolved); not counted as an "
+                "applied change and NOT no-usage => no-change; surfaced as gap; "
+                "manual review needed."
             ),
-            concrete=True,
+            concrete=False,
         )
 
     locs = _locations(usages)

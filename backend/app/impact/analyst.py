@@ -30,6 +30,7 @@ from app.contracts import (
 )
 from app.impact.fixes import proposed_fix
 from app.impact.mapping import (
+    NON_RESOLVED_KINDS,
     breaking_symbols,
     dynamic_to_usage,
     map_usages,
@@ -50,9 +51,14 @@ from app.impact.sufficiency import (
 
 
 def _gap_usage(u: Usage) -> str:
+    why = (
+        "unresolved"
+        if u.unresolved
+        else f"kind={u.kind.value} not statically resolvable"
+    )
     return (
         f"unresolved usage at {u.file}:{u.line} symbol={u.symbol!r} kind={u.kind.value}; "
-        "cannot be pinned statically; surfaced with confidence; user decides"
+        f"{why}; cannot be pinned statically; surfaced with confidence; user decides"
     )
 
 
@@ -78,7 +84,7 @@ def analyze_impact(
     # ---- repo-level unresolved + dynamic usages are gaps --------------------
     pool = usage_pool(repo)
     for u in pool:
-        if u.unresolved:
+        if u.unresolved or u.kind in NON_RESOLVED_KINDS:
             add_gap(
                 _gap_usage(u),
                 details={
@@ -122,9 +128,14 @@ def analyze_impact(
                 details={"breaking_change": bc.id, "symbols": syms},
             )
 
+        matching = (
+            list(mapping.resolved)
+            + list(mapping.unresolved)
+            + [dynamic_to_usage(d) for d in mapping.dynamic]
+        )
         fix = proposed_fix(
             bc,
-            mapping.resolved,
+            matching,
             applied=applied,
             mechanical_changed=mech_changed,
         )
@@ -149,9 +160,7 @@ def analyze_impact(
         impact_map.append(
             ImpactEntry(
                 breaking_change=bc.id,
-                usages=list(mapping.resolved)
-                + list(mapping.unresolved)
-                + [dynamic_to_usage(d) for d in mapping.dynamic],
+                usages=matching,
                 proposed_fix=fix.text,
             )
         )
