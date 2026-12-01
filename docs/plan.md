@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–13 complete (see `docs/handoff.md`); Tasks 14–24 not started. Updated after every major task.
+> **Progress:** Tasks 1–14 complete (see `docs/handoff.md`); Tasks 15–24 not started. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
@@ -171,7 +171,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `RetryController` per-stage **N=2** configurable; counts only migration-caused; incremental; per-attempt commits; snapshot before; **keep best-verified attempt**; `score(attempt)`; `analyze→feedback→migration`; exhausted→**`needs-manual-review`** + best attempt + full report + attempts log + recommended manual fixes; status never `success`; `extend_budget`; `human re-trigger`. **Review Focus #4 test.**
 
-- [ ] **Step 1: Write failing test** 2 retries then needs-manual-review; only migration-caused counts; best kept; not success. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** 2 retries then needs-manual-review; only migration-caused counts; best kept; not success. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 15: Evidence + artifacts + patch + report + warnings
 
