@@ -52,8 +52,6 @@
 - committed `evidence.json`+`migration-report.md` + sidecar `app.artifacts.Artifacts` `<artifacts_root>/<run_id>/`; `git format-patch <base>..HEAD -o` + plain `.patch` sidecar after artifacts commit; per-attempt retained; patch applies cleanly to base; originals byte-identical + original checkout untouched re-checked (pre + post-commit); `success`/`success-with-warnings`/`needs-manual-review`/`cancelled`; Q11 pre-existing abort→cancelled / proceed→success-with-warnings; honest originals proof (`git ls-tree`/`git show` failure not silent); c-strict `CheckToggles.c_strict`
 - `app.retry.RetryStatus = RunStatus` alias (no new vocabulary)
 
-**Next task: Task 16 — LLM layer**
-
 **Task 15 ledger:** `Task 15: complete (commits a7ac791..d179d0f, review clean)`. `Task 15: fix round 1/5 (3 addressed; Q11 abort→cancelled; honest originals proof on git error; post-commit originals folded into status/proof/report; commits 0e180a8..53bae98)`. `Task 15: fix round 2/5 (1 addressed; strengthen unreadable-blob originals test; ledger cleanup; commit 53bae98..d179d0f)`. Minors deferred (see above).
 
 ---
@@ -159,8 +157,8 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
 3. `cd backend && uv run pytest -q` → expect **342 passed**
-4. Start Task 16 (per `docs/plan.md` Task 16): **LLM layer** (`app.llm`); TDD; commit
+4. Task 16 complete; next per `docs/plan.md`: **Task 17 — Supervisor LangGraph + checkpoint + bounded loops + parallel**; TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
 
-**Task 16: complete (commits c30eb43..3e24db9, review clean)**
+**Task 16: complete (commits c2e46eb..97b8a58, review clean)**
