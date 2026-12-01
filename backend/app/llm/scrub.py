@@ -184,5 +184,36 @@ def scrub_identity(
     return out
 
 
+def scrub_message(message: Any, secrets: Iterable[str] | None = None) -> Any:
+    """Scrub a message, preserving type/role; content + kwargs scrubbed.
+
+    Works on langchain_core `BaseMessage` (returns a copy; original untouched)
+    and on plain dicts/strings. No secret reaches the model.
+    """
+    known = list(secrets or [])
+    try:
+        from langchain_core.messages import BaseMessage
+    except ImportError:  # pragma: no cover - langchain-core is a hard dep
+        BaseMessage = ()  # type: ignore[assignment]
+    if BaseMessage and isinstance(message, BaseMessage):
+        content = scrub(message.content, known)
+        additional = scrub(getattr(message, "additional_kwargs", {}) or {}, known)
+        update: dict[str, Any] = {"content": content, "additional_kwargs": additional}
+        model_copy = getattr(message, "model_copy", None)
+        if callable(model_copy):
+            return model_copy(update=update)
+        return message
+    return scrub(message, known)
+
+
+def scrub_messages(messages: Any, secrets: Iterable[str] | None = None) -> Any:
+    """Scrub every message in a sequence (or a single message/string)."""
+    known = list(secrets or [])
+    if isinstance(messages, (list, tuple)):
+        scrubbed = [scrub_message(m, known) for m in messages]
+        return tuple(scrubbed) if isinstance(messages, tuple) else scrubbed
+    return scrub_message(messages, known)
+
+
 # scrub registered secrets hook (Task 22 reuses this name)
 scrub_hook = scrub

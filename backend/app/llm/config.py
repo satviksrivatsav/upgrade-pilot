@@ -94,9 +94,9 @@ def resolve_api_key(
 ) -> str:
     """Per-request key; dummy ``not-needed`` when empty (custom/local base_url).
 
-    Never reads a vendor-native environment variable. Returns ``""`` only for
-    native-tier providers without any key (the provider client would then fail
-    its own auth check; no secret is ever sourced implicitly).
+    Never reads a vendor-native environment variable. When no key is given,
+    returns the explicit ``not-needed`` dummy (provider clients would otherwise
+    source a key from env or raise); no secret is ever sourced implicitly.
     """
     if api_key and api_key.strip():
         return api_key.strip()
@@ -114,7 +114,9 @@ class ProviderConfig:
     Never stored on disk; never logged (scrubbed).
     """
 
-    provider: str = DEFAULT_PROVIDER
+    provider: str | None = (
+        None  # None=unset; canonicalized at build; inherit base in per-agent merge
+    )
     model: str = ""
     api_key: str | None = None
     base_url: str | None = None
@@ -129,7 +131,10 @@ class ProviderConfig:
     agent: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = canonical_provider(self.provider)
+        # keep `provider` unset-able (None) so per-agent merge can inherit base;
+        # canonical native provider resolved at build time. Never read a key here.
+        if self.provider is not None:
+            self.provider = self.provider.strip().lower() or None
         self.base_url = normalize_base_url(self.base_url)
 
     @property
@@ -138,7 +143,9 @@ class ProviderConfig:
 
     @property
     def is_native_tier(self) -> bool:
-        return self.provider in NATIVE_PROVIDERS and not self.base_url
+        return (
+            canonical_provider(self.provider) in NATIVE_PROVIDERS and not self.base_url
+        )
 
     @property
     def safe_api_key(self) -> str:

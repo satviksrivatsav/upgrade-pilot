@@ -54,13 +54,20 @@ def format_exc_scrubbed(secrets: list[str] | None = None) -> str:
 
 
 class RedactFilter(logging.Filter):
-    """`logging.Filter` scrubbing secrets + sensitive headers from records."""
+    """`logging.Filter` scrubbing secrets + sensitive headers + tracebacks.
+
+    Scrubs `msg`/`args`, `exc_text`, **and `exc_info`** (renders + scrubs the
+    traceback, clears `exc_info` so no raw exception/secret is emitted).
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        msg = record.getMessage()
-        safe = scrub(msg)
-        record.msg = safe
+        record.msg = scrub(record.getMessage())
         record.args = ()
+        if record.exc_info:
+            record.exc_text = scrub(
+                "".join(traceback.format_exception(*record.exc_info))
+            )
+            record.exc_info = None  # #3: don't let formatter re-render raw
         if record.exc_text:
             record.exc_text = scrub(record.exc_text)
         return True

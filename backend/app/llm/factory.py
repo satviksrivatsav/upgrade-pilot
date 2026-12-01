@@ -26,6 +26,7 @@ Model + key are passed at call time via `RunnableConfig`, never in LangGraph
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from typing import Any
 
@@ -74,9 +75,9 @@ def _vendor_cls(attr: str) -> Any:
 
 
 def _resolve_one(config: ProviderConfig, *, agent: str | None) -> ProviderConfig:
-    """Apply per-agent override; return an effective config."""
-    if agent and config.agent is None:
-        config.agent = agent
+    """Apply per-agent label; return a NEW config; never mutate caller (#4)."""
+    if agent and config.agent != agent:
+        return dataclasses.replace(config, agent=agent)
     return config
 
 
@@ -85,13 +86,18 @@ def _apply_agent(
     agent: str | None,
     per_agent: dict[str, ProviderConfig] | None,
 ) -> ProviderConfig:
+    """Merge per-agent override; only SET fields override; no mutation (#4).
+
+    Per-agent **model** override (locked §11) does NOT reset provider/base_url/
+    key; `provider=None` (unset) inherits base. Caller's config is never
+    mutated (no cross-request bleed under concurrency).
+    """
     if agent and per_agent:
         override = per_agent.get(agent)
         if override is not None:
-            # carry per-agent label; per-request key only, never global
             merged = ProviderConfig(
-                provider=override.provider or base.provider,
-                model=override.model or base.model,
+                provider=override.provider if override.provider else base.provider,
+                model=override.model if override.model else base.model,
                 api_key=override.api_key
                 if override.api_key is not None
                 else base.api_key,
@@ -114,9 +120,47 @@ def _apply_agent(
                 agent=agent,
             )
             return merged
-    if agent is not None and base.agent is None:
-        base.agent = agent
+    if agent is not None and base.agent != agent:
+        return dataclasses.replace(base, agent=agent)
     return base
+
+
+# secret-ish keys that `extra` must never override (#5)
+_SECRET_EXTRA_KEYS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "api-key",
+        "openai_api_key",
+        "openai-api-key",
+        "anthropic_api_key",
+        "google_api_key",
+        "google_genai_api_key",
+        "key",
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "x-api-key",
+        "x_api_key",
+        "access_token",
+        "refresh_token",
+    }
+)
+
+
+def _clean_extra(extra: dict[str, Any]) -> dict[str, Any]:
+    """Drop secret-ish keys from `extra`; explicit per-request key wins (#5).
+
+    `extra={"api_key": None|""|...}` can never blank/override the key or
+    trigger a provider env fallback; nothing secret sourced implicitly.
+    """
+    out: dict[str, Any] = {}
+    for k, v in extra.items():
+        if str(k).lower() in _SECRET_EXTRA_KEYS:
+            continue
+        out[k] = v
+    return out
 
 
 def _build_one(config: ProviderConfig) -> BaseChatModel:
@@ -125,7 +169,7 @@ def _build_one(config: ProviderConfig) -> BaseChatModel:
     base_url = normalize_base_url(config.base_url)
     api_key = resolve_api_key(config.api_key, base_url, provider=provider)
     max_tokens = config.max_tokens
-    extra = dict(config.extra or {})
+    extra = _clean_extra(config.extra or {})
 
     # ---- Tier 2: universal OpenAI-compatible fallback -------------------
     # custom base_url OR any non-native provider
@@ -133,9 +177,9 @@ def _build_one(config: ProviderConfig) -> BaseChatModel:
     if not native:
         cls = _vendor_cls("ChatOpenAI")
         kwargs: dict[str, Any] = {
+            **extra,
             "model": model,
             "api_key": api_key or DEFAULT_DUMMY_API_KEY,
-            **extra,
         }
         if base_url:
             kwargs["base_url"] = base_url
@@ -153,9 +197,9 @@ def _build_one(config: ProviderConfig) -> BaseChatModel:
     if provider == "anthropic":
         cls = _vendor_cls("ChatAnthropic")
         kwargs = {
+            **extra,
             "model": model,
             "api_key": api_key or DEFAULT_DUMMY_API_KEY,
-            **extra,
         }
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
@@ -170,9 +214,9 @@ def _build_one(config: ProviderConfig) -> BaseChatModel:
     if provider == "google":
         cls = _vendor_cls("ChatGoogleGenerativeAI")
         kwargs = {
+            **extra,
             "model": model,
             "google_api_key": api_key or DEFAULT_DUMMY_API_KEY,
-            **extra,
         }
         if max_tokens is not None:
             kwargs["max_output_tokens"] = max_tokens
@@ -187,9 +231,9 @@ def _build_one(config: ProviderConfig) -> BaseChatModel:
     # native OpenAI
     cls = _vendor_cls("ChatOpenAI")
     kwargs = {
+        **extra,
         "model": model,
         "api_key": api_key or DEFAULT_DUMMY_API_KEY,
-        **extra,
     }
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens

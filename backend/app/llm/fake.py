@@ -90,6 +90,9 @@ class FakeChatModel(BaseChatModel):
         )
 
         def _produce(_inp: Any, *args: Any, **kwargs: Any) -> Any:
+            self.calls.append(
+                {"structured_invoke": _inp, "kwargs": kwargs}
+            )  # token cap at invocation
             payload = self.structured_response
             if payload is None:
                 payload = {}

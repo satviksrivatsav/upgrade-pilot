@@ -16,6 +16,7 @@ from langchain_core.messages import BaseMessage
 
 from app.llm.provider import ChatModel
 from app.llm.retry import retry_async
+from app.llm.scrub import scrub, scrub_identity, scrub_messages
 
 STRUCTURED_METHOD_FUNCTION_CALLING = "function_calling"
 STRUCTURED_METHOD_JSON_MODE = "json_mode"
@@ -77,15 +78,42 @@ def choose_structured_method(model: Any, method: str | None = None) -> str:
     return STRUCTURED_METHOD_FUNCTION_CALLING
 
 
-def _scrub_obj(obj: Any, secrets: Sequence[str] | None = None) -> Any:
-    """Scrub secrets in a parsed output without changing schema shape."""
-    from app.llm.scrub import scrub
+def _scrub_obj(
+    obj: Any, secrets: Sequence[str] | None = None, model: Any = None
+) -> Any:
+    """#2: scrub secrets + model identity in output; re-validate schema.
+
+    A Pydantic schema instance is dumped (`mode="json"`), scrubbed (secrets +
+    `scrub_identity`), and re-validated; intact if nothing needed removal.
+    No secret in artifacts; no model identity leakage.
+    """
+    known = list(secrets or [])
+
+    def _deep(o: Any) -> Any:
+        scrubbed = scrub(o, secrets=known)
+        return _walk_identity(scrubbed, model)
 
     if isinstance(obj, BaseMessage):  # pragma: no cover
         return obj
-    if hasattr(obj, "model_dump") and callable(obj.model_dump):
-        return obj  # validated schema instance; leave intact
-    return scrub(obj, secrets=list(secrets or []))
+    model_dump = getattr(obj, "model_dump", None)
+    if callable(model_dump):
+        dumped = model_dump(mode="json")
+        scrubbed = _deep(dumped)
+        validator = getattr(type(obj), "model_validate", None)
+        if callable(validator):
+            return validator(scrubbed)
+        return scrubbed
+    return _deep(obj)
+
+
+def _walk_identity(o: Any, model: Any) -> Any:
+    if isinstance(o, str):
+        return scrub_identity(o, model=model)
+    if isinstance(o, dict):
+        return {k: _walk_identity(v, model) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_walk_identity(v, model) for v in o]
+    return o
 
 
 async def structured(
@@ -110,10 +138,12 @@ async def structured(
     no secrets in output. Scrubbed messages are passed through; secrets are
     never added.
     """
+    known_secrets = list(secrets or [])
     if isinstance(messages, str):
-        msgs: list[Any] = [{"role": "user", "content": messages}]
+        raw_msgs: list[Any] = [{"role": "user", "content": messages}]
     else:
-        msgs = list(messages)
+        raw_msgs = list(messages)
+    msgs = scrub_messages(raw_msgs, secrets=known_secrets)  # #1 scrub prompts
 
     if model is None and config is not None:
         from app.llm.injection import get_llm_from_config
@@ -127,12 +157,9 @@ async def structured(
 
     chosen = choose_structured_method(model, method)
 
-    wso_kwargs: dict[str, Any] = {"method": chosen}
-    # token cap also applies to structured output on models that accept it
-    if max_tokens is not None:
-        wso_kwargs["max_tokens"] = max_tokens
-
-    runnable = model.with_structured_output(output_schema, **wso_kwargs)
+    # rule 2: method only; token cap applied at invocation + model, not
+    # relying on with_structured_output kwarg naming. max_tokens optional.
+    runnable = model.with_structured_output(output_schema, method=chosen)
 
     invoke_kwargs: dict[str, Any] = dict(kwargs)
     if max_tokens is not None:
@@ -146,7 +173,9 @@ async def structured(
     result = await retry_async(
         _invoke, max_retries=retries, base_delay=base_delay, sleep=sleep
     )
-    return _scrub_obj(result, secrets)
+    return _scrub_obj(
+        result, known_secrets, model=model
+    )  # #2 scrub + identity + re-validate
 
 
 def structured_method_for(model: Any, method: str | None = None) -> str:

@@ -2,10 +2,12 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD (last code commit):** `9ecd0d1` Task 12 fix round 1: base-commit original proof, disabled add-tests skip, rollback report (on `55f7edf` Task 12 Migration Engineer; base `b7f8bd4`); this handoff commit on top
-**Status:** Tasks 1–14 complete (**307 passed**; `ruff check .` clean; my added files `ruff format`-clean).
-- `ruff format --check app/` still flags 2 **pre-existing** files not from recent tasks: `app/artifacts.py`, `app/db/store.py`.
+**HEAD (last code commit):** `d6197fd` Task 16 handoff note (Task 16 `app.llm` BYOK base `c30eb43` + `bada2c9` ruff format + `d6197fd`); Task 16 review round-1 fixes committed on top; this handoff commit on top
+**Status:** Tasks 1–16 complete (**399 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; offline verified). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
+
+### Task 16 review round 1 — fixes (review clean)
+#1 `app.llm.scrub.scrub_messages`/`scrub_message` scrub **prompts/input** for `complete`/`complete_sync`/`structured`, preserving `BaseMessage` type/role + kwargs; no secret reaches model. #2 `structured` Pydantic output **scrubbed + `scrub_identity` + re-validated** (`model_dump(mode="json")`→scrub→`model_validate`); no secret/model identity. #3 `RedactFilter` scrubs **`record.exc_info`** (render+scrub traceback, clear `exc_info`) + `exc_text`. #4 per-agent merge **only-set-fields** + `provider=None` inherits base (no provider reset); **no caller mutation** (`dataclasses.replace`); no cross-request bleed. #5 `extra` **can't override key** + secret-ish keys stripped; always explicit non-empty `not-needed`; no vendor env. #6 `max_tokens` **optional**, relied on at **invocation + model**, **not** `with_structured_output` kwarg; verified real `ChatOpenAI` shape. #7 plain-string messages → **`HumanMessage`** (not `AIMessage`). Fixed `resolve_api_key` docstring. Re-TDD: failing `test_r1_*` first → `uv run pytest -q` **399 passed**; `uv run ruff check .` + `ruff format --check` clean. No contracts/spec.
 - Tracked docs: `docs/spec.md` (locked), `docs/plan.md`, `docs/handoff.md`, `docs/AGENTS.md`. See `docs/AGENTS.md`.
 
 ---
@@ -159,3 +161,6 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 3. `cd backend && uv run pytest -q` → expect **342 passed**
 4. Start Task 16 (per `docs/plan.md` Task 16): **LLM layer** (`app.llm`); TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
+
+
+**Task 16: complete (commits c30eb43..d6197fd + round-1 fixes, review clean)**

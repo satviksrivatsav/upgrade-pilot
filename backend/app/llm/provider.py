@@ -13,11 +13,11 @@ from collections.abc import Sequence
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from app.llm.config import ProviderConfig
 from app.llm.retry import retry_async
-from app.llm.scrub import scrub, scrub_identity
+from app.llm.scrub import scrub, scrub_identity, scrub_messages
 
 # Provider-agnostic alias.
 ChatModel = BaseChatModel
@@ -34,13 +34,13 @@ __all__ = [
 
 def _as_messages(messages: Sequence[Any] | str) -> list[BaseMessage]:
     if isinstance(messages, str):
-        return [AIMessage(content=messages)]  # pragma: no cover
+        return [HumanMessage(content=messages)]
     out: list[BaseMessage] = []
     for m in messages:
         if isinstance(m, BaseMessage):
             out.append(m)
         else:
-            out.append(AIMessage(content=str(m)))
+            out.append(HumanMessage(content=str(m)))
     return out
 
 
@@ -80,7 +80,8 @@ async def complete(
     - **no provider/model metadata returned** (no identity leakage)
     - per-request model passed in; no global key, nothing read from env
     """
-    msgs = _as_messages(messages)
+    secrets = list(scrub_secrets or [])
+    msgs = scrub_messages(_as_messages(messages), secrets=secrets)  # #1 scrub prompts
     call_kwargs: dict[str, Any] = dict(kwargs)
     if max_tokens is not None:
         call_kwargs["max_tokens"] = max_tokens
@@ -99,7 +100,6 @@ async def complete(
         sleep=sleep,
     )
     text = message_text(message)
-    secrets = list(scrub_secrets or [])
     text = scrub(text, secrets=secrets)
     text = scrub_identity(text, model=model)
     return text
@@ -114,10 +114,11 @@ def complete_sync(
     **kwargs: Any,
 ) -> str:
     """Synchronous variant of :func:`complete` (no retry)."""
-    msgs = _as_messages(messages)
+    secrets = list(scrub_secrets or [])
+    msgs = scrub_messages(_as_messages(messages), secrets=secrets)  # #1 scrub prompts
     call_kwargs: dict[str, Any] = dict(kwargs)
     if max_tokens is not None:
         call_kwargs["max_tokens"] = max_tokens
     message = model.invoke(msgs, **call_kwargs)
     text = message_text(message)
-    return scrub_identity(scrub(text, secrets=list(scrub_secrets or [])), model=model)
+    return scrub_identity(scrub(text, secrets=secrets), model=model)

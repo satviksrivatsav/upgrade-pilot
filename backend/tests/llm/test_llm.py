@@ -36,6 +36,7 @@ from app.llm.injection import (
     llm_from_request,
 )
 from app.llm.middleware import (
+    RedactFilter,
     RedactKeysMiddleware,
     RedactSensitiveHeadersMiddleware,
     add_redaction_middleware,
@@ -1065,3 +1066,199 @@ def test_no_os_environ_vendor_reads_in_llm_source() -> None:
                 + re.escape(token)
             )
             assert not pat.search(src), f"{path} reads env {token}"
+
+
+# ==========================================================================
+# REVIEW ROUND 1 fixes (#1-#7 + docstring/handoff)
+# ==========================================================================
+
+
+def test_r1_prompt_secrets_scrubbed_before_reaching_model() -> None:
+    """#1: scrub secrets in PROMPTS (input) for complete + structured."""
+
+    async def run() -> None:
+        model = FakeChatModel(message="ok")
+        await llm.complete(
+            model,
+            [HumanMessage(content="my key is sk-live-secret123 please help")],
+            scrub_secrets=["sk-live-secret123"],
+        )
+        sent = model.received_messages[-1][0]
+        assert "sk-live-secret123" not in str(sent.content)
+        assert sent.__class__.__name__ == "HumanMessage"
+
+    asyncio.run(run())
+
+
+def test_r1_structured_scrubs_input_messages() -> None:
+    """#1: structured() scrubs secrets from messages before the model sees them."""
+    from langchain_core.runnables import RunnableLambda
+
+    async def run() -> None:
+        model = FakeChatModel(structured_response={"step": "x", "confidence": 1.0})
+        captured: dict[str, Any] = {}
+        orig = type(model).with_structured_output
+
+        def spy(self: Any, schema: Any, **kwargs: Any) -> Any:
+            def _prod(inp: Any, *a: Any, **k: Any) -> Any:
+                captured["inp"] = inp
+                return Plan(step="x", confidence=1.0)
+
+            return RunnableLambda(_prod)
+
+        type(model).with_structured_output = spy  # type: ignore[assignment]
+        try:
+            await structured(
+                Plan,
+                [HumanMessage(content="token sk-live-secret123 here")],
+                model=model,
+                secrets=["sk-live-secret123"],
+            )
+        finally:
+            type(model).with_structured_output = orig  # type: ignore[assignment]
+        assert "sk-live-secret123" not in json.dumps(captured.get("inp"), default=str)
+
+    asyncio.run(run())
+
+
+def test_r1_structured_pydantic_output_scrubbed_and_identity() -> None:
+    """#2: structured Pydantic output scrubbed + scrub_identity + re-validated."""
+
+    class Note(BaseModel):
+        note: str
+
+    async def run() -> None:
+        model = FakeChatModel(
+            structured_response={"note": "leak sk-live-secret123 and gpt-4o-secret-id"}
+        )
+        model.model_name = "gpt-4o-secret-id"
+        out = await structured(
+            Note,
+            [HumanMessage(content="x")],
+            model=model,
+            secrets=["sk-live-secret123"],
+        )
+        assert isinstance(out, Note)  # re-validated schema instance
+        assert "sk-live-secret123" not in out.note
+        assert "gpt-4o-secret-id" not in out.note
+
+    asyncio.run(run())
+
+
+def test_r1_redact_filter_scrubs_exc_info() -> None:
+    """#3: RedactFilter scrubs record.exc_info tracebacks (no raw secret)."""
+    import traceback as _tb
+
+    records: list[logging.LogRecord] = []
+
+    class Cap(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    logger = logging.getLogger("r1.exc")
+    logger.handlers.clear()
+    logger.addFilter(RedactFilter())
+    handler = Cap()
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+
+    try:
+        raise RuntimeError("Authorization: Bearer topsecret X-Api-Key: k9")
+    except RuntimeError:
+        logger.exception("failed")
+
+    formatted = "\n".join(logging.Formatter().format(r) for r in records)
+    assert "topsecret" not in formatted
+    assert "k9" not in formatted
+    # exc_info sanitized; no raw exception object left attached for rendering
+    for r in records:
+        rendered = _tb.format_exception(*r.exc_info) if r.exc_info else []
+        assert "topsecret" not in "".join(rendered)
+        assert "k9" not in "".join(rendered)
+
+
+def test_r1_per_agent_provider_preserved_and_no_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#4: per-agent override only overrides SET fields; no caller mutation."""
+    sink: list[dict[str, Any]] = []
+    _patch_native(monkeypatch, sink)
+    base = ProviderConfig(
+        provider="anthropic", model="claude", api_key="k", base_url=None
+    )
+    override = ProviderConfig(model="claude-3-5-sonnet")  # provider UNSET
+    before_base = (base.provider, base.model, base.api_key, base.agent)
+    before_over = (override.provider, override.model, override.agent)
+
+    factory.build_chat_model(
+        base, agent="migration_engineer", per_agent={"migration_engineer": override}
+    )
+
+    # provider preserved from base (not reset to openai)
+    assert sink[0]["class"] == "ChatAnthropic"
+    assert sink[0]["model"] == "claude-3-5-sonnet"
+    # caller's shared configs not mutated (no cross-request bleed)
+    assert (base.provider, base.model, base.api_key, base.agent) == before_base
+    assert (override.provider, override.model, override.agent) == before_over
+    assert base.agent is None
+
+
+def test_r1_extra_cannot_override_key_or_read_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#5: extra can't override api_key; always explicit non-empty; no env."""
+    monkeypatch.setenv("OPENAI_API_KEY", "ENV-SHOULD-NOT-LEAK")
+    for evil in (None, "", "   "):
+        sink: list[dict[str, Any]] = []
+        _patch_native(monkeypatch, sink)
+        factory.build_chat_model(
+            ProviderConfig(
+                provider="openai",
+                model="m",
+                api_key="REAL-KEY",
+                extra={"api_key": evil, "openai_api_key": evil, "key": evil},
+            )
+        )
+        assert sink[0]["api_key"] == "REAL-KEY"
+        assert "ENV-SHOULD-NOT-LEAK" not in json.dumps(sink, default=str)
+        assert sink[0]["api_key"]  # non-empty
+
+
+def test_r1_extra_cannot_force_empty_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#5: extra={'api_key': None/''} with no real key still -> not-needed."""
+    for evil in (None, ""):
+        sink: list[dict[str, Any]] = []
+        _patch_native(monkeypatch, sink)
+        factory.build_chat_model(
+            ProviderConfig(provider="openai", model="m", extra={"api_key": evil})
+        )
+        assert sink[0]["api_key"] == "not-needed"
+
+
+def test_r1_token_cap_optional_and_at_invocation() -> None:
+    """#6: max_tokens optional; cap relied on at invocation + model; not wso."""
+
+    async def run() -> None:
+        # no max_tokens -> works
+        m = FakeChatModel(structured_response={"step": "x", "confidence": 1.0})
+        await structured(Plan, [HumanMessage(content="x")], model=m)
+        # with cap -> forwarded at invocation (not strictly to with_structured_output)
+        m2 = FakeChatModel(structured_response={"step": "x", "confidence": 1.0})
+        await structured(Plan, [HumanMessage(content="x")], model=m2, max_tokens=33)
+        assert m2.last_kwargs.get("max_tokens") == 33  # cap at invocation
+        assert m2.structured_calls[-1].get("method") == "function_calling"  # rule 2
+
+    asyncio.run(run())
+
+
+def test_r1_plain_string_is_human_message() -> None:
+    """#7: plain-string messages become HumanMessage, not AIMessage."""
+
+    async def run() -> None:
+        model = FakeChatModel(message="ok")
+        await llm.complete(model, "user asks a question")
+        assert model.received_messages[-1][0].__class__.__name__ == "HumanMessage"
+        assert model.received_messages[-1][0].content == "user asks a question"
+
+    asyncio.run(run())
