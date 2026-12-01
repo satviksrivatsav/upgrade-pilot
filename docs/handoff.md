@@ -2,7 +2,7 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD (last code commit):** `d6197fd` Task 16 handoff note (Task 16 `app.llm` BYOK base `c30eb43` + `bada2c9` ruff format + `d6197fd`); Task 16 review round-1 fixes committed on top; this handoff commit on top
+**HEAD (last code commit):** `3e24db9` Task 16 handoff note (Task 16 `app.llm` BYOK base `c30eb43` + `bada2c9` ruff format + `d6197fd`); Task 16 review round-1 fixes committed on top; this handoff commit on top
 **Status:** Tasks 1–16 complete (**399 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; offline verified). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
@@ -163,4 +163,4 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
 
-**Task 16: complete (commits c30eb43..d6197fd + round-1 fixes, review clean)**
+**Task 16: complete (commits c30eb43..3e24db9, review clean)**
