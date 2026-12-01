@@ -267,12 +267,19 @@ def _blob_bytes(root: Path, commit: str, rel: str) -> bytes | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
-def _original_tests_at_base(root: Path, base: str) -> dict[str, bytes]:
-    """Test files (test_*.py / *_test.py) at ``base``; rel -> base bytes."""
+def _original_tests_at_base(root: Path, base: str) -> tuple[dict[str, bytes], bool]:
+    """Test files (test_*.py / *_test.py) at ``base``; rel -> base bytes.
+
+    Returns ``(originals, ok)``. ``ok`` is False if ``ls-tree`` fails or any
+    original test at base has unreadable bytes (``git show`` fails): a base read
+    failure is NOT silently treated as "no originals, byte-identical". A
+    legitimately test-less base returns ``({}, True)`` and remains byte-identical.
+    """
     try:
         raw = gitcmd.git_output(root, "ls-tree", "-r", "-z", "--full-tree", base)
-    except Exception:  # noqa: BLE001  # noqa: BLE001 - git error -> no originals found; not silent (tree check separate)
-        return {}
+    except Exception:  # noqa: BLE001 - base unreadable -> NOT byte-identical; not silent
+        return {}, False
+    ok = True
     originals: dict[str, bytes] = {}
     for entry in raw.split("\0"):
         if not entry:
@@ -287,9 +294,11 @@ def _original_tests_at_base(root: Path, base: str) -> dict[str, bytes]:
             continue
         data = _blob_bytes(root, base, rel)
         if data is None:
+            # original test at base whose bytes cannot be read -> NOT silent
+            ok = False
             continue
         originals[rel] = data
-    return originals
+    return originals, ok
 
 
 def _originals_byte_identical(root: Path, originals: dict[str, bytes]) -> bool:
@@ -380,8 +389,9 @@ def originals_proof(
     wt_repo = repo or getattr(worktree, "repo", None) or root
     base_ref = base or getattr(worktree, "commit", None) or _rev_parse(root, "HEAD")
 
-    originals = _original_tests_at_base(root, base_ref)
-    byte_identical = _originals_byte_identical(root, originals)
+    originals, base_readable = _original_tests_at_base(root, base_ref)
+    # base read failure -> NOT byte-identical; originals-modified; not silent
+    byte_identical = bool(base_readable) and _originals_byte_identical(root, originals)
 
     cur = _current_originals(root, originals)
     baseline_hash = (
@@ -401,13 +411,15 @@ def originals_proof(
         tree_untouched = False
 
     added = sorted(set(tests_added or []) | set(_tests_added(root, originals)))
+    originals_intact = bool(tree_untouched) and byte_identical
 
     return {
         "original_tree_untouched": bool(tree_untouched),
-        "originals_byte_identical": bool(byte_identical),
+        "originals_byte_identical": byte_identical,
         "original_tests_hash_baseline": baseline_hash,
         "original_tests_hash_current": current_hash,
         "originals_modified": (not byte_identical),
+        "originals_intact": originals_intact,
         "tests_added": list(added),
         "per_attempt_commits": list(per_attempt_commits or []),
     }
@@ -531,9 +543,10 @@ def determine_status(
     ``SUCCESS_WITH_WARNINGS`` if any warnings/pre-existing/unresolved/flaky/
     unrelated surfaced; else ``SUCCESS``. Pre-existing (baseline) failures are
     not blocking, not counted as regression; ``proceed_with_pre_existing``
-    records the Q11 modal choice (abort -> cancelled is produced upstream;
-    cancelled/error are not produced here). c-strict (default off) additionally
-    requires original-suite-green-after + originals byte-identical.
+    records the Q11 modal choice: **abort (proceed_with_pre_existing=False) with
+    pre-existing -> ``CANCELLED``**; **proceed -> ``SUCCESS_WITH_WARNINGS``**.
+    ``error`` is not produced here. c-strict (default off) additionally requires
+    original-suite-green-after + originals byte-identical.
     """
     verification_failed = verification is None or not verification.passed
     retry_nmr = _norm_status(retry_status) == RunStatus.NEEDS_MANUAL_REVIEW.value
@@ -562,10 +575,13 @@ def determine_status(
     has_pre_existing = bool(pre_existing) or (
         verification is not None and bool(verification.pre_existing)
     )
-    # pre-existing is not blocking; not counted as regression; proceed -> warnings
+    # Q11 pre-existing-failures modal: pre-existing is NOT blocking and NOT
+    # counted as regression; **abort -> cancelled**; **proceed -> continue**.
+    # proceeding past pre-existing yields success-with-warnings.
     if has_pre_existing and not proceed_with_pre_existing:
-        # caller chose abort at the Q11 modal; still not blocking here, surfaced
-        surfaced.append("pre-existing-failures-not-proceeded")
+        # caller aborted at the Q11 pre-existing modal
+        return RunStatus.CANCELLED
+    # pre-existing is not blocking; not counted as regression; proceed -> warnings
 
     if surfaced or has_pre_existing:
         return RunStatus.SUCCESS_WITH_WARNINGS

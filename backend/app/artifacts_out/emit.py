@@ -543,6 +543,9 @@ def emit_artifacts(
     nmr = bool(needs_manual_review) or (
         _norm_status(retry_status) == _NEEDS_MANUAL_REVIEW
     )
+    nmr_base = bool(needs_manual_review) or (
+        _norm_status(retry_status) == _NEEDS_MANUAL_REVIEW
+    )
     fixes = _dedupe(list(recommended_manual_fixes or []) + retry_fixes)
 
     # ---------------- originals check BEFORE artifacts -------------------
@@ -558,10 +561,6 @@ def emit_artifacts(
         pre_originals["originals_byte_identical"]
         and pre_originals["original_tree_untouched"]
     )
-    original_suite_green_after = _original_suite_green_after(
-        verification, originals_intact
-    )
-
     if not originals_intact:
         nmr = True
 
@@ -590,102 +589,118 @@ def emit_artifacts(
                 f"unresolved usage: {e.usage.file}:{e.usage.line} symbol={e.usage.symbol}"
             )
 
-    # ---------------- status --------------------------------------------
-    status = determine_status(
-        verification,
-        retry_status=retry_status,
-        extra_warnings=extra_warnings,
-        unresolved=unresolved_list,
-        c_strict=c_strict,
-        originals_intact=originals_intact,
-        original_suite_green_after=original_suite_green_after,
-        needs_manual_review=nmr,
-        pre_existing=pre_list,
-        proceed_with_pre_existing=proceed_with_pre_existing,
-    )
-    nmr_final = status == RunStatus.NEEDS_MANUAL_REVIEW
+    # ---------------- status + persistent warnings + render -----------
+    # originals proof used for the preliminary render; re-checked AFTER commit.
 
-    # ---------------- persistent warning label --------------------------
-    # originals proof first-pass (status known); refined again post-commit
-    persistent = persistent_warning(
-        status=status,
-        pre_existing=pre_list,
-        unresolved=unresolved_list,
-        needs_manual_review=nmr_final,
-        originals_proof=pre_originals,
-        warnings=extra_warnings,
-        tests_added=tests_added_list,
-        recommended_manual_fixes=fixes,
-    )
+    def _status_for(originals_intact: bool) -> RunStatus:
+        return determine_status(
+            verification,
+            retry_status=retry_status,
+            extra_warnings=extra_warnings,
+            unresolved=unresolved_list,
+            c_strict=c_strict,
+            originals_intact=originals_intact,
+            original_suite_green_after=_original_suite_green_after(
+                verification, originals_intact
+            ),
+            needs_manual_review=nmr_base or (not originals_intact),
+            pre_existing=pre_list,
+            proceed_with_pre_existing=proceed_with_pre_existing,
+        )
+
+    def _warnings_for(status: RunStatus, proof: dict[str, Any]) -> list[WarningLabel]:
+        nmr_final_local = status == RunStatus.NEEDS_MANUAL_REVIEW
+        intact_local = bool(proof.get("originals_byte_identical")) and bool(
+            proof.get("original_tree_untouched")
+        )
+        persistent_local = persistent_warning(
+            status=status,
+            pre_existing=pre_list,
+            unresolved=unresolved_list,
+            needs_manual_review=nmr_final_local,
+            originals_proof=proof,
+            warnings=extra_warnings,
+            tests_added=tests_added_list,
+            recommended_manual_fixes=fixes,
+        )
+        ws = _dedupe_warnings([persistent_local] + extra_warnings)
+        # originals proof + originals-modified (never silent); note cancelled vs nmr
+        ws.append(
+            warning_label(
+                "originals-proof",
+                "originals byte-identical proven"
+                if intact_local
+                else "originals byte-identical check FAILED",
+                dict(proof),
+            )
+        )
+        if not proof.get("originals_byte_identical") or not proof.get(
+            "original_tree_untouched"
+        ):
+            ws.append(
+                warning_label(
+                    "originals-modified",
+                    "original test suite is not byte-identical vs base or original checkout not untouched",
+                    dict(proof),
+                )
+            )
+        if pre_list:
+            ws.append(
+                warning_label(
+                    "pre-existing",
+                    f"{len(pre_list)} pre-existing (baseline) failure(s); not blocking; "
+                    "not counted as regression; never hidden",
+                    {"pre_existing": [fa.model_dump(mode="json") for fa in pre_list]},
+                )
+            )
+        if unresolved_list:
+            ws.append(
+                warning_label(
+                    "unresolved",
+                    f"{len(unresolved_list)} unresolved item(s); surfaced, not silently dropped",
+                    {"unresolved": list(unresolved_list)},
+                )
+            )
+        if nmr_final_local:
+            ws.append(
+                warning_label(
+                    "needs-manual-review",
+                    "needs-manual-review; never success",
+                    {"recommended_manual_fixes": list(fixes)},
+                )
+            )
+        return ws
 
     # ---------------- serialize + write evidence.json -------------------
     evidence_json = json_dumps_evidence(ev)
     evidence_path = root / EVIDENCE_JSON
-
-    # placeholder report; re-rendered with final proof + patch info
     report_path = root / REPORT_MD
-
-    all_warnings = _dedupe_warnings([persistent] + extra_warnings)
-
-    # originals-modified + originals-proof warnings (never silent)
-    all_warnings.append(
-        warning_label(
-            "originals-proof",
-            "originals byte-identical proven"
-            if originals_intact
-            else "originals byte-identical check FAILED; needs-manual-review",
-            dict(pre_originals),
-        )
-    )
-    if not pre_originals["originals_byte_identical"]:
-        all_warnings.append(
-            warning_label(
-                "originals-modified",
-                "original test suite is not byte-identical vs base",
-                dict(pre_originals),
-            )
-        )
-    if pre_list:
-        all_warnings.append(
-            warning_label(
-                "pre-existing",
-                f"{len(pre_list)} pre-existing (baseline) failure(s); not blocking; "
-                "not counted as regression; never hidden",
-                {"pre_existing": [fa.model_dump(mode="json") for fa in pre_list]},
-            )
-        )
-    if unresolved_list:
-        all_warnings.append(
-            warning_label(
-                "unresolved",
-                f"{len(unresolved_list)} unresolved item(s); surfaced, not silently dropped",
-                {"unresolved": list(unresolved_list)},
-            )
-        )
-    if nmr_final:
-        all_warnings.append(
-            warning_label(
-                "needs-manual-review",
-                "needs-manual-review; never success",
-                {"recommended_manual_fixes": list(fixes)},
-            )
-        )
 
     # ---------------- patch paths (filled after commit) -----------------
     patch_path = sidecar_dir / PATCH_NAME
     format_patch_dir = sidecar_dir / FORMAT_PATCH_DIR
 
-    # write committed artifacts FIRST, then commit, then generate patch
-    evidence_path.write_text(evidence_json, encoding="utf-8")
-
-    committed_commits = list(per_attempt)
-    artifacts_commit = ""
-
-    def _render(proof: dict[str, Any], commits_list: list[str]) -> str:
+    def _render(
+        proof: dict[str, Any],
+        status: RunStatus,
+        warnings_list: list[WarningLabel],
+        commits_list: list[str],
+    ) -> str:
         return _render_report(
             title=title,
             status=status,
-            persistent=persistent,
+            persistent=warnings_list[0]
+            if warnings_list
+            else persistent_warning(
+                status=status,
+                pre_existing=pre_list,
+                unresolved=unresolved_list,
+                needs_manual_review=status == RunStatus.NEEDS_MANUAL_REVIEW,
+                originals_proof=proof,
+                warnings=extra_warnings,
+                tests_added=tests_added_list,
+                recommended_manual_fixes=fixes,
+            ),
             verification=verification,
             evidence=ev,
             proof=proof,
@@ -694,8 +709,8 @@ def emit_artifacts(
             pre_existing=pre_list,
             unresolved=unresolved_list,
             recommended_manual_fixes=fixes,
-            needs_manual_review=nmr_final,
-            warnings=all_warnings,
+            needs_manual_review=status == RunStatus.NEEDS_MANUAL_REVIEW,
+            warnings=warnings_list,
             tests_added=tests_added_list,
             patch_path=patch_path,
             format_patch_dir=format_patch_dir,
@@ -705,25 +720,33 @@ def emit_artifacts(
             extra={},
         )
 
-    report_path.write_text(_render(pre_originals, committed_commits), encoding="utf-8")
+    committed_commits = list(per_attempt)
+    artifacts_commits: list[str] = []
+
+    # preliminary status/proof for draft
+    pre_intact = bool(
+        pre_originals["originals_byte_identical"]
+        and pre_originals["original_tree_untouched"]
+    )
+    status = _status_for(pre_intact)
+    all_warnings = _warnings_for(status, pre_originals)
+
+    # write committed artifacts FIRST, then commit, then re-check originals, then commit final report
+    evidence_path.write_text(evidence_json, encoding="utf-8")
+    report_path.write_text(
+        _render(pre_originals, status, all_warnings, committed_commits),
+        encoding="utf-8",
+    )
 
     # ---------------- commit artifacts (local; allow empty; never push) ---
     if commit:
-        artifacts_commit = commit_attempt(
-            worktree, f"evidence + migration report ({status.value})"
+        artifacts_commits.append(
+            commit_attempt(worktree, f"evidence + migration report ({status.value})")
         )
-        committed_commits = committed_commits + [artifacts_commit]
-
-    # ---------------- generate patch AFTER committing artifacts ---------
-    _emit_patch(root, base_ref, patch_path, format_patch_dir)
-
-    # ---------------- sidecar copies (app.artifacts.Artifacts) ----------
-    art.write_text(art.path_for(run, SIDECAR_EVIDENCE), evidence_json)
-    art.write_text(
-        art.path_for(run, SIDECAR_REPORT), _render(pre_originals, committed_commits)
-    )
+        committed_commits = committed_commits + list(artifacts_commits)
 
     # ---------------- re-check originals for proof AFTER commit ---------
+    # fold POST-COMMIT truth into status + originals-modified + rendered report
     final_originals = originals_proof(
         worktree,
         base=base_ref,
@@ -732,8 +755,53 @@ def emit_artifacts(
         per_attempt_commits=per_attempt,
         verification=verification,
     )
-    final_originals_tree_untouched = original_tree_untouched(repo)
-    final_originals["original_tree_untouched"] = bool(final_originals_tree_untouched)
+    final_originals["original_tree_untouched"] = bool(original_tree_untouched(repo))
+    final_originals["originals_intact"] = bool(
+        final_originals["originals_byte_identical"]
+        and final_originals["original_tree_untouched"]
+    )
+    final_intact = bool(final_originals["originals_intact"])
+    final_status = _status_for(final_intact)
+    final_warnings = _warnings_for(final_status, final_originals)
+
+    # render FINAL proof + status in migration-report.md
+    report_path.write_text(
+        _render(final_originals, final_status, final_warnings, committed_commits),
+        encoding="utf-8",
+    )
+
+    if commit:
+        artifacts_commits.append(
+            commit_attempt(
+                worktree, f"originals proof + final report ({final_status.value})"
+            )
+        )
+        committed_commits = committed_commits + [artifacts_commits[-1]]
+
+    # proof re-check once more (artifacts commit cannot affect originals) + render final
+    final_originals["original_tree_untouched"] = bool(original_tree_untouched(repo))
+    final_originals["originals_intact"] = bool(
+        final_originals["originals_byte_identical"]
+        and final_originals["original_tree_untouched"]
+    )
+
+    status = final_status
+    all_warnings = final_warnings
+
+    # ---------------- generate patch AFTER committing artifacts ---------
+    _emit_patch(root, base_ref, patch_path, format_patch_dir)
+
+    # ---------------- sidecar copies (app.artifacts.Artifacts) ----------
+    art.write_text(art.path_for(run, SIDECAR_EVIDENCE), evidence_json)
+    art.write_text(
+        art.path_for(run, SIDECAR_REPORT),
+        _render(final_originals, status, all_warnings, committed_commits),
+    )
+
+    artifacts_commit = ",".join(artifacts_commits)
+
+    # sidecar patch artifacts (NOT committed self-referentially)
+    # (patch files already in sidecar dir, outside worktree)
 
     # sidecar patch artifacts (NOT committed self-referentially)
     # (patch files already in sidecar dir, outside worktree)

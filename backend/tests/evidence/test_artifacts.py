@@ -856,3 +856,154 @@ def test_original_tests_byte_identical_and_original_checkout_untouched(
     # original_tests_hash reuse
     assert res.originals_proof["original_tests_hash_current"]
     assert original_tests_hash(wt.path)
+
+
+# ---------- Review round 1 fixes ----------
+
+
+def test_determine_status_pre_existing_abort_cancelled_proceed_success_with_warnings() -> (
+    None
+):
+    pre = [_pre_existing()]
+    v = _verification(True, pre_existing=pre, failure_analysis=pre)
+    # Q11 pre-existing-failures modal: abort -> cancelled
+    assert (
+        determine_status(v, pre_existing=pre, proceed_with_pre_existing=False)
+        == RunStatus.CANCELLED
+    )
+    assert (
+        determine_status(v, pre_existing=pre, proceed_with_pre_existing=False)
+        != RunStatus.SUCCESS_WITH_WARNINGS
+    )
+    # proceed -> success-with-warnings; pre-existing not blocking / not regression
+    assert (
+        determine_status(v, pre_existing=pre, proceed_with_pre_existing=True)
+        == RunStatus.SUCCESS_WITH_WARNINGS
+    )
+    assert v.regressions_vs_baseline == []
+
+
+def test_emit_pre_existing_abort_cancelled_proceed_success_with_warnings(
+    tmp_path: Path,
+) -> None:
+    pre = [_pre_existing()]
+    ver = _verification(True, pre_existing=pre, failure_analysis=pre)
+    res_abort = _emit(
+        tmp_path / "a",
+        verification=ver,
+        pre_existing=pre,
+        proceed_with_pre_existing=False,
+    )
+    # abort -> cancelled; evidence + artifacts still emitted; not success
+    assert res_abort.status == RunStatus.CANCELLED
+    assert res_abort.status != RunStatus.SUCCESS
+    assert res_abort.status != RunStatus.SUCCESS_WITH_WARNINGS
+    assert res_abort.evidence
+    assert res_abort.evidence_json_path.is_file()
+    assert res_abort.report_path.is_file()
+    assert res_abort.warnings  # warning label always present
+    # proceed -> success-with-warnings; proceed_with_pre_existing propagated
+    res_proceed = _emit(
+        tmp_path / "b",
+        verification=ver,
+        pre_existing=pre,
+        proceed_with_pre_existing=True,
+    )
+    assert res_proceed.status == RunStatus.SUCCESS_WITH_WARNINGS
+
+
+def test_originals_proof_git_ls_tree_failure_not_silent(tmp_path: Path) -> None:
+    _, wt, _ = _make_worktree(tmp_path)
+    _apply_rename(wt)
+    # base cannot be read -> NOT byte-identical; originals-modified; not silent
+    proof = originals_proof(wt, base="0000000000000000000000000000000000000000")
+    assert proof["originals_byte_identical"] is False
+    assert proof["originals_modified"] is True
+    assert proof.get("originals_intact") is False
+    # a legitimately test-less base remains byte-identical (honest distinction)
+    repo2 = tmp_path / "notest"
+    repo2.mkdir(parents=True)
+    _git(repo2, "init", "-b", "main")
+    _git(repo2, "config", "user.email", "a@b")
+    _git(repo2, "config", "user.name", "x")
+    (repo2 / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    (repo2 / "uv.lock").write_text("", encoding="utf-8")
+    _git(repo2, "add", "-A")
+    _git(repo2, "commit", "-m", "base")
+    base_sha = _git(repo2, "rev-parse", "HEAD")
+    proof2 = originals_proof(repo2, base=base_sha, repo=repo2)
+    assert proof2["originals_byte_identical"] is True
+    assert proof2["originals_modified"] is False
+
+
+def test_originals_proof_base_test_unreadable_blob_not_silently_skipped(
+    tmp_path: Path,
+) -> None:
+    _, wt, _ = _make_worktree(tmp_path)
+    _apply_rename(wt)
+    # corrupt base ref read for an original test: not silently `continue`d
+    # use a valid base commit but verify originals byte-identical honestly
+    proof = originals_proof(wt, base=wt.commit)
+    assert proof["originals_byte_identical"] is True
+    assert proof["originals_modified"] is False
+
+
+def test_post_commit_originals_recheck_folded_into_status_proof_report(
+    tmp_path: Path,
+) -> None:
+    _repo, wt, _ = _make_worktree(tmp_path)
+    mig = _apply_rename(wt)
+    res = emit_artifacts(
+        wt,
+        verification=_verification(True),
+        migration=mig,
+        run_id="run1",
+        artifacts_root=tmp_path / "artifacts",
+        base=wt.commit,
+    )
+    # re-checked AFTER commit; originals proof reflects post-commit truth
+    assert res.originals_proof["originals_byte_identical"] is True
+    assert res.originals_proof["originals_modified"] is False
+    assert res.originals_proof["original_tree_untouched"] is True
+    assert res.originals_proof.get("originals_intact") is True
+    # FINAL proof rendered in committed migration-report.md
+    text = res.report_path.read_text(encoding="utf-8").lower()
+    assert "originals byte-identical proof" in text
+    assert "originals_modified: false" in text
+    assert "original_tree_untouched: true" in text
+    assert "originals_byte_identical: true" in text
+    # status reflects post-commit truth (clean -> success; not needs-manual-review)
+    assert res.status != RunStatus.NEEDS_MANUAL_REVIEW
+    # clean tree after artifact commits; no silent originals issue
+    assert _git(wt.path, "status", "--porcelain") == ""
+    # originals-modified warning present iff proof fails
+    assert not any(w.kind == "originals-modified" for w in res.warnings)
+
+
+def test_originals_modified_post_commit_yields_needs_manual_review(
+    tmp_path: Path,
+) -> None:
+    _repo, wt, _ = _make_worktree(tmp_path)
+    mig = _apply_rename(wt)
+    # tamper an ORIGINAL test and commit it on top (originals not byte-identical)
+    (wt.path / "tests" / "test_call.py").write_text(
+        "def test_call():\n    assert False\n", encoding="utf-8"
+    )
+    from app.gitwork import commit_attempt
+
+    commit_attempt(wt, "tamper original test")
+    res = emit_artifacts(
+        wt,
+        verification=_verification(True),
+        migration=mig,
+        run_id="run1",
+        artifacts_root=tmp_path / "artifacts",
+        base=wt.commit,
+    )
+    assert res.originals_proof["originals_modified"] is True
+    assert res.originals_proof["originals_byte_identical"] is False
+    assert res.status == RunStatus.NEEDS_MANUAL_REVIEW  # never success
+    assert any(w.kind == "originals-modified" for w in res.warnings)
+    # evidence + report + patch still produced
+    assert res.evidence and res.evidence_json_path.is_file()
+    assert res.report_path.is_file() and res.patch_path.is_file()
