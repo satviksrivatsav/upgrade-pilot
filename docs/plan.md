@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–12 complete (see `docs/handoff.md`); Tasks 13–24 not started. Updated after every major task.
+> **Progress:** Tasks 1–13 complete (see `docs/handoff.md`); Tasks 14–24 not started. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
@@ -163,7 +163,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `verify(worktree, baseline, checks, toggles, attempts) -> VerificationOutput`; run checks on target (clean env); **classification**: migration_caused|pre_existing|flaky|unrelated; **only migration_caused blocks + consumes budget**; **flaky re-run once**; **regressions vs. baseline**; originals byte-identical re-check; `failure_analysis[]` (root_cause+suggested_fix); `pre_existing[]`. **Review Focus #4 (flaky/pre-existing) test.**
 
-- [ ] **Step 1: Write failing test** green; regression→migration_caused; pre-existing not counted; flaky re-run once→pass; classify; failure_analysis; originals-modified→fail. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** green; regression→migration_caused; pre-existing not counted; flaky re-run once→pass; classify; failure_analysis; originals-modified→fail. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 14: Retry controller + best-attempt + needs-manual-review
 

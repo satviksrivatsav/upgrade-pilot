@@ -93,6 +93,11 @@ def run_checks(
     return results
 
 
+def original_tests_hash(worktree: str | Path) -> str:
+    """SHA-256 over all test files (``test_*.py`` / ``*_test.py``); re-checkable originals hash."""
+    return _hash_test_files(worktree)
+
+
 def _hash_test_files(worktree: str | Path) -> str:
     """SHA-256 over all test files (``test_*.py`` / ``*_test.py``)."""
     h = hashlib.sha256()
