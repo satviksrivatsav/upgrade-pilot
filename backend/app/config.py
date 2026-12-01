@@ -64,8 +64,9 @@ class Settings:
     add_tests: bool = field(default_factory=lambda: _env_bool("ADD_TESTS", False))
     llm_provider: str = field(default_factory=lambda: _env_str("LLM_PROVIDER", ""))
     llm_model: str = field(default_factory=lambda: _env_str("LLM_MODEL", ""))
-    llm_api_key: str = field(default_factory=lambda: _env_str("LLM_API_KEY", ""))
     llm_base_url: str = field(default_factory=lambda: _env_str("LLM_BASE_URL", ""))
+    # NOTE: no global LLM API key. BYOK per-request only (app.llm.ProviderConfig);
+    # key is never read from a vendor-native env var nor stored in Settings.
 
     @classmethod
     def from_env(cls) -> Settings:
