@@ -32,16 +32,19 @@
 - `uv run pytest -q` → **307 passed**; `ruff check` clean; format-clean `app/retry`+`tests/retry`
 
 **Last completed task: Task 15 — Evidence + artifacts + patch + report + warnings**
-- `backend/app/evidence/*`, `backend/app/artifacts_out/*`; test `backend/tests/evidence/test_artifacts.py` (29 TDD tests); no contracts modified; **307 + 29 = 336 passed**; `ruff check` clean; `ruff format`-clean on new files
+- `backend/app/evidence/*`, `backend/app/artifacts_out/*`; test `backend/tests/evidence/test_artifacts.py` (35 TDD tests); no contracts modified; **307 + 35 = 342 passed**; `ruff check` clean; `ruff format`-clean on new files; review clean (1 fix round + scoped round 2)
 - `app.evidence.build_evidence(applied_changes, *, breaking_changes=None, usages=None, verification=None, tests_added=None, confidence=None, verification_result=None, needs_manual_review=False, retry_status=None, ...)->list[Evidence]`; `app.evidence.determine_status(...)->RunStatus` Q11.1; `app.evidence.originals_proof(...)->dict`; `app.evidence.warning_label` + `persistent_warning`
 - `app.artifacts_out.emit_artifacts(worktree, *, evidence|applied_changes, verification, retry, migration, commits, tests_added, warnings, unresolved, pre_existing, recommended_manual_fixes, needs_manual_review, retry_status, c_strict, proceed_with_pre_existing, base, run_id, artifacts, artifacts_root, commit=True, ...)->EmitResult`; `EmitResult{status,evidence,evidence_json_path,report_path,patch_path,format_patch_dir,warnings,originals_proof,commits,sidecar_dir,output_layout}`
-- committed `evidence.json`+`migration-report.md` + sidecar `app.artifacts.Artifacts` `<artifacts_root>/<run_id>/`; `git format-patch <base>..HEAD -o` + plain `.patch` sidecar after artifacts commit; per-attempt retained; patch applies cleanly to base; originals byte-identical + original checkout untouched re-checked; `success-with-warnings`/`needs-manual-review`; c-strict `CheckToggles.c_strict`
+- committed `evidence.json`+`migration-report.md` + sidecar `app.artifacts.Artifacts` `<artifacts_root>/<run_id>/`; `git format-patch <base>..HEAD -o` + plain `.patch` sidecar after artifacts commit; per-attempt retained; patch applies cleanly to base; originals byte-identical + original checkout untouched re-checked (pre + post-commit); `success`/`success-with-warnings`/`needs-manual-review`/`cancelled`; Q11 pre-existing abort→cancelled / proceed→success-with-warnings; honest originals proof (`git ls-tree`/`git show` failure not silent); c-strict `CheckToggles.c_strict`
+- `app.retry.RetryStatus = RunStatus` alias (no new vocabulary)
 
 **Next task: Task 16 — LLM layer**
 
+**Task 15 ledger:** `Task 15: complete (commits a7ac791..d179d0f, review clean)`. `Task 15: fix round 1/5 (3 addressed; Q11 abort→cancelled; honest originals proof on git error; post-commit originals folded into status/proof/report; commits 0e180a8..53bae98)`. `Task 15: fix round 2/5 (1 addressed; strengthen unreadable-blob originals test; ledger cleanup; commit 53bae98..d179d0f)`. Minors deferred (see above).
+
 ---
 
-## Completed tasks (Tasks 1–14)
+## Completed tasks (Tasks 1–15)
 
 | Task | Commit(s) | Status |
 |------|-----------|--------|
@@ -58,8 +61,8 @@
 | 11 Impact Analyst (mapping + sufficiency + gaps) | 26a7f41 + a2d7ede | complete, review clean (1 fix round) |
 | 12 Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals) | 55f7edf + 9ecd0d1 | complete, review clean (1 fix round) |
 | 13 Verification Engineer (checks + classification + regressions + flaky + failure analysis) | 90a1bee | complete |
-| 14 Retry controller + best-attempt + needs-manual-review | (this commit) | complete |
-| 15 Evidence + artifacts + patch + report + warnings | (this commit) | complete |
+| 14 Retry controller + best-attempt + needs-manual-review | a7ac791 | complete |
+| 15 Evidence + artifacts + patch + report + warnings | a7ac791..d179d0f | complete, review clean (1 fix round + scoped round 2) |
 
 **Spec:** `docs/spec.md` (locked); **Plan:** `docs/plan.md`; **progress ledger:** `docs/handoff.md` (+ rulings in `docs/plan.md`); no `.superpowers`. **Execution method:** `subagent-driven-development` / `executing-plans`.
 
@@ -81,6 +84,8 @@
 - `backend/app/migration/*` — `apply(plan, worktree, retry_feedback=None) -> MigrationEngineerOutput`; `MigrationPlan`, `PlannedChange`, `NewTestFile`; `PlanError`, `MigrationError`; `ORIGINAL_TESTS_PROTECTED`, `ADD_TESTS_WARNING_KIND`, `TEST_NAME_PATTERNS`
 - `backend/app/retry/*` — `RetryController` (per-stage N=2 `n`, `extend_budget`, `retrigger`); `run(attempt_fn, initial_feedback=None, *, worktree=None, snapshot_fn=None)->RetryResult`; `RetryAttempt`, `RetryResult`; `score(attempt)`; `migration_caused_count`; `build_feedback`; only migration-caused consumes budget; snapshot before attempt; per-attempt commits retained; keep best-verified; exhausted→needs-manual-review (never success); status never success for exhausted; wiring `app.migration.apply`+`app.verification.verify`+`app.gitwork`; `app.gitwork.restore` available
 - `backend/app/verification/*` — `verify(worktree, baseline, checks, toggles, attempts) -> VerificationOutput`; `classify_failure`; `worktree: Worktree|str|Path`; clean `uv sync` env; classification migration_caused|pre_existing|flaky|unrelated; only migration_caused (+originals-modified) blocks; flaky re-run once; originals byte-identical re-check (git-aware; added new tests allowed); `original_tests_hash`; regressions_vs_baseline; pre_existing; failure_analysis; `app.checks.original_tests_hash`
+- `backend/app/evidence/*` (Task 15) — `build_evidence(applied_changes, ...) -> list[Evidence]`; `determine_status(verification, *, retry_status, c_strict, originals_intact, proceed_with_pre_existing, ...) -> RunStatus`; `originals_proof(...) -> dict`; `warning_label` + `persistent_warning`; no contracts modified
+- `backend/app/artifacts_out/*` (Task 15) — `emit_artifacts(worktree, *, verification, retry, migration, ..., c_strict, proceed_with_pre_existing, base, run_id, artifacts_root, commit=True, ...) -> EmitResult`; committed `evidence.json`+`migration-report.md` + sidecar `<artifacts_root>/<run_id>/`; `git format-patch` + plain `.patch`; patch applies to base; per-attempt retained; consumes Task12/13/14 + `app.artifacts` + `app.gitwork`; `app.retry.RetryStatus = RunStatus`
 
 ---
 
@@ -97,7 +102,18 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 ---
 
-## Deferred / minor items (do not block Task 15)
+## Deferred / minor items (do not block Task 16)
+
+### Task 15 deferred minors (not blocking)
+- `original_tests_hash_baseline/current` SHA-256 over only-originals temp dirs, not full-tree `app.checks.original_tests_hash(root)`; `originals_modified`/`originals_byte_identical` authoritative; full-tree hash callable directly
+- `original_suite_green_after` default None; under c-strict `is not True`→needs-manual-review; `emit_artifacts` computes honestly; direct `determine_status` callers must pass it
+- `**_: Any` on `emit_artifacts`/`build_evidence`/`originals_proof` swallows unknown kwargs (forward-compat; no silent signals lost—real ones propagated); `original_suite_green_after` passed to `emit_artifacts` is swallowed (computed internally)
+- `_match_usage` matches on file only, not symbol; `unresolved` relies on `Usage.unresolved`; `nmr` per-change `verification_result`=`failed` not `needs-manual-review`; `attempts_log_retained` bool (attempts-log contents not re-emitted; per-attempt commits are); `nmr` not merged into `nmr_final`
+- `originals_proof` plain `dict` not pinned contract; `originals_intact` added; `artifacts_commit` comma-joined
+- ordering: `needs-manual-review` checked before `cancelled`; final post-commit re-check not re-folded after 2nd artifacts commit (provably can't affect originals); committed vs sidecar `migration-report.md` `commits` tail differs (evidence.json bytes equal)
+- `RetryStatus = RunStatus` alias; `cancelled` produced for pre-existing-abort; upstream Task-18 gate-reject→cancelled separate; `error` not produced here
+
+### Pre-existing (unchanged)
 
 - 17 pre-existing `langsmith` DeprecationWarnings (not ours; no filter added)
 - `llm_api_key` in `Settings.__repr__` — `field(repr=False)`; fold into Task 22 secrets hardening
@@ -128,6 +144,6 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **336 passed**
+3. `cd backend && uv run pytest -q` → expect **342 passed**
 4. Start Task 16 (per `docs/plan.md` Task 16): **LLM layer** (`app.llm`); TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
