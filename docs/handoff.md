@@ -31,7 +31,13 @@
 - **`extend_budget(extra)`**; **`retrigger`** human re-trigger; `RunStatus`
 - `uv run pytest -q` → **307 passed**; `ruff check` clean; format-clean `app/retry`+`tests/retry`
 
-**Next task: Task 15 — Evidence + artifacts + patch + report + warnings**
+**Last completed task: Task 15 — Evidence + artifacts + patch + report + warnings**
+- `backend/app/evidence/*`, `backend/app/artifacts_out/*`; test `backend/tests/evidence/test_artifacts.py` (29 TDD tests); no contracts modified; **307 + 29 = 336 passed**; `ruff check` clean; `ruff format`-clean on new files
+- `app.evidence.build_evidence(applied_changes, *, breaking_changes=None, usages=None, verification=None, tests_added=None, confidence=None, verification_result=None, needs_manual_review=False, retry_status=None, ...)->list[Evidence]`; `app.evidence.determine_status(...)->RunStatus` Q11.1; `app.evidence.originals_proof(...)->dict`; `app.evidence.warning_label` + `persistent_warning`
+- `app.artifacts_out.emit_artifacts(worktree, *, evidence|applied_changes, verification, retry, migration, commits, tests_added, warnings, unresolved, pre_existing, recommended_manual_fixes, needs_manual_review, retry_status, c_strict, proceed_with_pre_existing, base, run_id, artifacts, artifacts_root, commit=True, ...)->EmitResult`; `EmitResult{status,evidence,evidence_json_path,report_path,patch_path,format_patch_dir,warnings,originals_proof,commits,sidecar_dir,output_layout}`
+- committed `evidence.json`+`migration-report.md` + sidecar `app.artifacts.Artifacts` `<artifacts_root>/<run_id>/`; `git format-patch <base>..HEAD -o` + plain `.patch` sidecar after artifacts commit; per-attempt retained; patch applies cleanly to base; originals byte-identical + original checkout untouched re-checked; `success-with-warnings`/`needs-manual-review`; c-strict `CheckToggles.c_strict`
+
+**Next task: Task 16 — LLM layer**
 - Files: Create `backend/app/evidence/*`, `backend/app/artifacts_out/*`; test `backend/tests/evidence/test_artifacts.py`
 - Interfaces: build `evidence.json` + `migration-report.md`; per-change `Evidence`; **`git format-patch` + `.patch`**; `migration-report.md`+`evidence.json` committed + sidecar; **warning label** (pre-existing + unresolved + needs-manual-review + originals proof); `success-with-warnings` (Q11.1); **c-strict** toggle; output layout. Consumes Tasks 12/13/14 + `app.artifacts` + `app.gitwork`.
 - **Review Focus #2 + Q11.** Evidence per change `{breaking_change,citation,usage,confidence,before→after,why_safe,tests_added,verification_result}`; also on `needs-manual-review`; patch applies to base; originals byte-identical proven; per-attempt commits retained.
@@ -56,6 +62,7 @@
 | 12 Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals) | 55f7edf + 9ecd0d1 | complete, review clean (1 fix round) |
 | 13 Verification Engineer (checks + classification + regressions + flaky + failure analysis) | 90a1bee | complete |
 | 14 Retry controller + best-attempt + needs-manual-review | (this commit) | complete |
+| 15 Evidence + artifacts + patch + report + warnings | (this commit) | complete |
 
 **Spec:** `docs/spec.md` (locked); **Plan:** `docs/plan.md`; **progress ledger:** `docs/handoff.md` (+ rulings in `docs/plan.md`); no `.superpowers`. **Execution method:** `subagent-driven-development` / `executing-plans`.
 
@@ -124,6 +131,6 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **307 passed**
-4. Start Task 15 (per `docs/plan.md` Task 15): **subagent-driven-development**; write failing test in `backend/tests/evidence/test_artifacts.py`, implement `backend/app/evidence/*` + `backend/app/artifacts_out/*`, TDD, commit
+3. `cd backend && uv run pytest -q` → expect **336 passed**
+4. Start Task 16 (per `docs/plan.md` Task 16): **LLM layer** (`app.llm`); TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
