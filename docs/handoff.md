@@ -2,7 +2,7 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD (last code commit):** `3e24db9` Task 16 handoff note (Task 16 `app.llm` BYOK base `c30eb43` + `bada2c9` ruff format + `d6197fd`); Task 16 review round-1 fixes committed on top; this handoff commit on top
+**HEAD:** `9d31e68` docs Task 16 complete; last code commit `97b8a58` (Task 16 round-1 ledger; `3e24db9` review-round-1 fixes; `c30eb43` `app.llm` BYOK; base `c2e46eb`); clean tree
 **Status:** Tasks 1–16 complete (**399 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; offline verified). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
