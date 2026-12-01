@@ -5,15 +5,15 @@
 **HEAD (last code commit):** `9ecd0d1` Task 12 fix round 1: base-commit original proof, disabled add-tests skip, rollback report (on `55f7edf` Task 12 Migration Engineer; base `b7f8bd4`); this handoff commit on top
 **Status:** Tasks 1–12 complete (**286 passed**; `ruff check .` clean; my added files `ruff format`-clean).
 - `ruff format --check app/` still flags 2 **pre-existing** files not from recent tasks: `app/artifacts.py`, `app/db/store.py`.
-- Untracked pre-existing (not mine): none currently; `.superpowers/sdd/plan/` is scratch (git-ignored per SDD, see below) — not part of repo docs.
-- Tracked docs in this repo: `docs/spec.md` (locked), `docs/plan.md`, this `docs/handoff.md`. (Plan references `docs/superpowers/...` + `.superpowers/sdd/2026-11-27-upgradepilot/progress.md`; in this repo plan=`docs/plan.md`, spec=`docs/spec.md`, SDD ledger=`.superpowers/sdd/plan/progress.md`.)
+- Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
+- Tracked docs: `docs/spec.md` (locked), `docs/plan.md`, `docs/handoff.md`, `docs/AGENTS.md`. See `docs/AGENTS.md`.
 
 ---
 
 ## Where it was left off
 
 **Last completed task: Task 12 — Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals)** (commits `55f7edf` + fix `9ecd0d1`, base `b7f8bd4`)
-- `backend/app/migration/*`: `engineer.py`, `models.py`, `errors.py`, `__init__.py`; test `backend/tests/migration/test_migration_engineer.py` — **32 TDD tests** (+fix-round); subagent-driven TDD, reviewed (spec ✅ + quality approved after 1 fix round; deferred minors in `.superpowers/sdd/plan/progress.md`)
+- `backend/app/migration/*`: `engineer.py`, `models.py`, `errors.py`, `__init__.py`; test `backend/tests/migration/test_migration_engineer.py` — **32 TDD tests** (+fix-round); subagent-driven TDD, reviewed (spec ✅ + quality approved after 1 fix round; deferred minors listed below)
 - `apply(plan, worktree, retry_feedback=None) -> MigrationEngineerOutput`; `plan` = `MigrationPlan{changes, tests_to_add, add_tests}` (app.migration; NOT a locked contract); `PlannedChange{file,before,after,why,breaking_change_id,citation}`; `NewTestFile{path,content}`; `worktree` = gitwork `Worktree`; `retry_feedback: str|None` recorded in commit+notes (no mechanical effect; no LLM in slice)
 - Mechanical exact-substring `before`→`after` once; reject empty/no-op/missing-`before`; worktree-path confinement (reject absolute/`..`/NUL/`.git` anywhere/symlink escape); CRLF-preserving; multiple-match `multiple-matches` warning
 - **Per-attempt commit**: `snapshot()` before → mutate → `_verify_original_tests()` → `commit_attempt()`; return sha in `commits`; ONE local commit per successful attempt; empty plan → empty commit + `empty-plan`; any failure `restore(force=True)` + re-raise + attach `RestoreResult` (`.restore`, note); no push/merge/history-rewrite
@@ -46,7 +46,7 @@
 | 11 Impact Analyst (mapping + sufficiency + gaps) | 26a7f41 + a2d7ede | complete, review clean (1 fix round) |
 | 12 Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals) | 55f7edf + 9ecd0d1 | complete, review clean (1 fix round) |
 
-**Spec:** `docs/spec.md` (locked); **Plan:** `docs/plan.md`; **SDD ledger:** `.superpowers/sdd/plan/progress.md`; **Execution method:** `subagent-driven-development` (fresh implementer + task review + scoped re-review per task).
+**Spec:** `docs/spec.md` (locked); **Plan:** `docs/plan.md`; **progress ledger:** `docs/handoff.md` (+ rulings in `docs/plan.md`); no `.superpowers`. **Execution method:** `subagent-driven-development` / `executing-plans`.
 
 ---
 
@@ -87,8 +87,8 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 - `from_env()` redundant on `Settings`; `anyio` unused directly
 - Task 4 minors: `except GitError, OSError:` PEP-758; `_subcommand` bypass; branch base not sha-pinned; artifacts_root inside repo
 - Task 5 minors: on failed `uv lock`, rollback is caller's T4 `restore`; unrelated-package guard lock-version-level not hash-level; `sync` recreates `.venv`
-- Task 11 deferred minors (from review; not blocking): see `.superpowers/sdd/plan/progress.md` (`Task 11: minor (deferred): ...`)
-- Task 12 deferred minors (from review; not blocking): symlinked original test in base refused (fails closed); 2N `git hash-object` subprocesses per attempt; exception `.restore` untyped; disabled add-tests wording; `worktree.commit or "HEAD"` fallback; see `.superpowers/sdd/plan/progress.md`
+- Task 11 deferred minors (not blocking): proposed_fix wording for matching-unresolved; prose rename vs mechanical `added` conflict; symbol-less breaking change no-usage gate; `usage_mapped_or_no_usage` computed; `citation_ok` memory-kind reject; mechanical `changed_defaults`/`deprecated` in fix text; unreachable empty-fix branch
+- Task 12 deferred minors (not blocking): symlinked original test in base refused (fails closed); 2N `git hash-object` subprocesses per attempt; exception `.restore` untyped; disabled add-tests wording calls invalid payloads 'planned test file(s)'; `worktree.commit or "HEAD"` fallback
 - 2 pre-existing unformatted files: `app/artifacts.py`, `app/db/store.py`
 
 ---
@@ -113,5 +113,4 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 2. Confirm `git status` is clean and branch is `dev`
 3. `cd backend && uv run pytest -q` → expect **286 passed**
 4. Start Task 13 (per `docs/plan.md` Task 13): **subagent-driven-development**; write failing test in `backend/tests/verification/test_verification_engineer.py`, implement `backend/app/verification/*`, TDD, commit
-5. **Rewrite this `docs/handoff.md` after each task/commit** to reflect current state
-6. SDD: workspace `.superpowers/sdd/plan/`, ledger `progress.md`, per-task brief `task-N-brief.md`, report `task-N-report.md`, review packages; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`
+5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.

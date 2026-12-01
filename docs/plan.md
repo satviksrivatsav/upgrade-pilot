@@ -1,6 +1,8 @@
 # UpgradePilot Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Progress:** Tasks 1–12 complete (see `docs/handoff.md`); Tasks 13–24 not started. Updated after every major task.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Build UpgradePilot: a standalone FastAPI+React service that upgrades/downgrades one dependency in a local Python `uv` project in an isolated git worktree, verifies no regressions, and outputs a reviewable git patch + verification report with per-change evidence and two human-approval gates.
 
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Python 3.15, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + aiosqlite, LangGraph, httpx, uvicorn; `uv`; pytest + pytest-asyncio; ruff; React 19 + TypeScript + Vite; SSE.
 
-**Spec:** `docs/superpowers/specs/2026-11-27-upgradepilot-design.md`
+**Spec:** `docs/spec.md` (locked). **Progress ledger / context passing:** `docs/handoff.md` (updated after every major task); no `.superpowers` workspace.
 
 ## Global Constraints
 
@@ -54,10 +56,10 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 - Produces: `create_app(settings: Settings) -> FastAPI`; `Settings` (env-loaded; `database_url`, `artifacts_root`, `tmp_root`, LLM env keys, `retry_budget`, `evidence_loop_budget`, `c_strict`, `add_tests`); `app = create_app()`.
 - Consumes: existing `app = FastAPI(...)` stub; `/health` returns `{"status":"healthy"}` preserved.
 
-- [ ] **Step 1: Write failing test** `test_health`: `client.get("/health").json() == {"status":"healthy"}`; `test_create_app_uses_settings`.
-- [ ] **Step 2: Run** `uv run pytest backend/tests/test_health.py -v` → FAIL.
-- [ ] **Step 3: Implement** `Settings`, `create_app`, keep `/health`; add `pytest-asyncio`, `httpx`, `anyio`.
-- [ ] **Step 4: Run** → PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** `test_health`: `client.get("/health").json() == {"status":"healthy"}`; `test_create_app_uses_settings`.
+- [x] **Step 2: Run** `uv run pytest backend/tests/test_health.py -v` → FAIL.
+- [x] **Step 3: Implement** `Settings`, `create_app`, keep `/health`; add `pytest-asyncio`, `httpx`, `anyio`.
+- [x] **Step 4: Run** → PASS. **Step 5: Commit.**
 
 ### Task 2: Typed contracts (Pydantic schemas)
 
@@ -73,7 +75,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 - `Evidence{breaking_change,citation,usage,confidence,before_after,why_safe,tests_added,verification_result}`; `RunStatus`; `WarningLabel`; `RunState` (LangGraph state).
 - `CheckToggles{pytest,typecheck,static,lint,format}` + `available_checks` + `add_tests`, `c_strict`.
 
-- [ ] **Step 1: Write failing test** round-trip JSON + enum values + required fields. **Step 2: Run** FAIL. **Step 3: Implement.** **Step 4: Run** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** round-trip JSON + enum values + required fields. **Step 2: Run** FAIL. **Step 3: Implement.** **Step 4: Run** PASS. **Step 5: Commit.**
 
 ### Task 3: RunStore persistence + artifacts
 
@@ -81,7 +83,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `RunStore` async: `create_run`, `get`, `update_status`, `append_event`, `save_checkpoint`, `load_checkpoint`, `record_approval`, `list_runs`; `Artifacts` `write_json/write_text/path_for`. SQLite `database_url`; artifacts root per run `<artifacts_root>/<run_id>/`. Originals-byte-identical proof recorded.
 
-- [ ] **Step 1: Write failing test** create+update+reload run; checkpoint round-trip; approval recorded. **Step 2:** FAIL. **Step 3: Implement** SQLAlchemy async. **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** create+update+reload run; checkpoint round-trip; approval recorded. **Step 2:** FAIL. **Step 3: Implement** SQLAlchemy async. **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 4: Git/worktree manager
 
@@ -89,7 +91,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `validate_repo(path) -> RepoInfo` (is git; has `main`; **clean**; uv-managed; errors); `create_worktree(repo, run_id, dep, from, to, base="main") -> Worktree` (`git worktree add <tmp> -b <branch> main`; branch `upgrade-pilot/<dep>-<from>-to-<to>-<runid>`; **no fetch/push**; per-repo lock); `original_tree_untouched`; `cleanup(run_id)`; `snapshot(worktree)`; `restore(worktree,snapshot)`; `commit_attempt(worktree,msg)`. **Review Focus #1 test.**
 
-- [ ] **Step 1: Write failing test** reject dirty repo; reject non-git; reject missing `main`; create worktree off `main`; original tree untouched; no push; cleanup. **Step 2:** FAIL. **Step 3: Implement** via `git` subprocess. **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** reject dirty repo; reject non-git; reject missing `main`; create worktree off `main`; original tree untouched; no push; cleanup. **Step 2:** FAIL. **Step 3: Implement** via `git` subprocess. **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 5: uv layer
 
@@ -97,7 +99,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `read_current_version(worktree, dep) -> str` (pyproject + `uv.lock`; validate match; original installed verified); `list_dependencies(worktree) -> list[Dependency]` (all groups; extras; already-at-target); `list_available_versions(dep, index=None) -> list[str]` (project index; validate manual); `upgrade_package(worktree, dep, target)` (`uv lock --upgrade-package X==target`; **don't re-resolve others**); `sync(worktree)` (`uv sync` clean `.venv`); `preserve_pin_policy`; `preserve_python` (`requires-python`, `.python-version`); `run(worktree, *args)`. 
 
-- [ ] **Step 1: Write failing test** on a tiny fixture uv project: read current; list deps; upgrade one pinned pkg; assert `uv.lock` changes only named pkg + python preserved + pin policy preserved; sync. (network-tagged; offline variant mocked). **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** on a tiny fixture uv project: read current; list deps; upgrade one pinned pkg; assert `uv.lock` changes only named pkg + python preserved + pin policy preserved; sync. (network-tagged; offline variant mocked). **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 6: Repo inspection, library & version selection, direction
 
@@ -105,7 +107,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `inspect_repo(path)`; `list_libraries(path)`; `current_version(path, dep)`; `available_versions(dep)`; `validate_manual_target(dep, version)`; `direction(from,to) -> upgrade|downgrade|same`; `SelectionConfirmation{dep,from,to,direction}`; `check_already_at_target`. **Confirmation modal payload.** 
 
-- [ ] **Step 1: Write failing test** library list; current auto-fetched; dropdown list; manual validated; direction upgrade/downgrade/same; reject invalid. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** library list; current auto-fetched; dropdown list; manual validated; direction upgrade/downgrade/same; reject invalid. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 7: Baseline + checks discovery + conditional toggles
 
@@ -113,7 +115,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `discover_checks(worktree) -> checks_present[]` (pytest cfg/tests; `mypy`/`pyright` cfg; `ruff`; lint; format); **run-if-present else skipped**; `conditional_toggles(checks_present)`; `run_checks(worktree, kinds, toggles) -> list[CheckResult]`; `capture_baseline(worktree) -> Baseline{results, pre_existing[], original_tests_hash}`; originals-hash snapshot; `restore baseline`. **Review Focus #2 (baseline-red / original-modified) test.**
 
-- [ ] **Step 1: Write failing test** discover present/absent; skipped when absent; conditional toggles; baseline capture; originals-hash; pre-existing recorded; no-regression comparator. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** discover present/absent; skipped when absent; conditional toggles; baseline capture; originals-hash; pre-existing recorded; no-regression comparator. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 8: Repository Analyst (AST + symbol resolution + sweep + unresolved)
 
@@ -121,7 +123,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `analyze_repo(worktree, dep) -> RepoAnalystOutput`; AST scan; symbol resolution; re-exports; aliases; `from x import *`; text sweep; **unresolved/dynamic** (`getattr`, runtime-built names, monkeypatch, plugins, generated, vendored) flagged `unresolved=True` + confidence; project layout; checks-present (uses Task 7). **Review Focus #3 test.**
 
-- [ ] **Step 1: Write failing test** find usages; alias; re-export; `import *`; `getattr`; string-name; monkeypatch; `# type: ignore`; don't match comments/strings as false-positive-only; mark unresolved. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** find usages; alias; re-export; `import *`; `getattr`; string-name; monkeypatch; `# type: ignore`; don't match comments/strings as false-positive-only; mark unresolved. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 9: Mechanical API diff
 
@@ -129,7 +131,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `download_version(dep, version) -> path`; `public_api(pkg_dir) -> APISnapshot` (modules, exports, signatures, defaults, classes, methods, deprecations); `diff_api(current, target) -> API_Diff{added,removed,changed,deprecated}`; works both directions; source="mechanical". Offline flagged.
 
-- [ ] **Step 1: Write failing test** two tiny package versions; assert removed/added/changed-signature/default-change/deprecated; direction. **Step 2:** FAIL. **Step 3: Implement** (AST; no import of target). **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** two tiny package versions; assert removed/added/changed-signature/default-change/deprecated; direction. **Step 2:** FAIL. **Step 3: Implement** (AST; no import of target). **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 10: Release Researcher (sources + citations + offline)
 
@@ -137,7 +139,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `research(dep, from_version, to_version, direction) -> ReleaseResearchOutput`; fetch official migration guide + changelog + release notes (web; project repo; PyPI); cache; offline fallback flagged; `citations[]`; `breaking_changes[]` extracted; no-official-guide fallback; mechanical diff merged (Task 9); conflicts surfaced; **LLM proposals verified, not memory**.
 
-- [ ] **Step 1: Write failing test** (mocked HTTP) guide+changelog→breaking_changes+citations; no-guide fallback; offline; conflict w/ mechanical flagged. **Step 2:** FAIL. **Step 3: Implement** httpx + parsing. **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** (mocked HTTP) guide+changelog→breaking_changes+citations; no-guide fallback; offline; conflict w/ mechanical flagged. **Step 2:** FAIL. **Step 3: Implement** httpx + parsing. **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 11: Impact Analyst (mapping + sufficiency + gaps)
 
@@ -145,7 +147,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `analyze_impact(research, repo) -> ImpactAnalystOutput`; map breaking-change→usages→proposed_fix; severity; confidence; **`sufficient`** + `gaps` (Q12.1); unresolved→gap; no-usage⇒no-change; suggested fixes; **Impact Analyst judges**. 
 
-- [ ] **Step 1: Write failing test** mapped impact; sufficient=true case; gap cases (no citation / no usage mapping / unresolved); severity. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** mapped impact; sufficient=true case; gap cases (no citation / no usage mapping / unresolved); severity. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 12: Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals)
 
@@ -153,7 +155,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `apply(plan, worktree, retry_feedback=None) -> MigrationEngineerOutput`; apply patches; **commit per attempt**; snapshot/rollback; `tests_added[]`; **add-tests toggle**: add **new** test files only, migration-caused, flagged; **existing tests byte-identical** (hash check); originals never modified/deleted; notes. 
 
-- [ ] **Step 1: Write failing test** apply change; per-attempt commit; snapshot+restore; add-tests on adds only new file; original test bytes unchanged; reject attempt that modifies original test. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** apply change; per-attempt commit; snapshot+restore; add-tests on adds only new file; original test bytes unchanged; reject attempt that modifies original test. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
 ### Task 13: Verification Engineer (checks + classification + regressions + flaky + failure analysis)
 
