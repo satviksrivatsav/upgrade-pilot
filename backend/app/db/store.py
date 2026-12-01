@@ -226,7 +226,9 @@ class RunStore:
             await session.commit()
             return self._event(row)
 
-    async def list_events(self, run_id: str, since: int | None = None) -> list[RunEvent]:
+    async def list_events(
+        self, run_id: str, since: int | None = None
+    ) -> list[RunEvent]:
         """Events in insertion order; ``since`` is an exclusive event-id cursor."""
         await self.init()
         statement = select(EventRow).where(EventRow.run_id == run_id)
@@ -335,9 +337,7 @@ class RunStore:
                     .order_by(ApprovalRow.id.asc())
                 )
             ).all()
-            return [
-                Approval.model_validate(json.loads(row.data_json)) for row in rows
-            ]
+            return [Approval.model_validate(json.loads(row.data_json)) for row in rows]
 
     async def list_runs(
         self,
@@ -380,9 +380,7 @@ class RunStore:
         async with self._sessions() as session:
             try:
                 session.add(
-                    RepoLockRow(
-                        repo_path=canonical, run_id=run_id, acquired_at=_now()
-                    )
+                    RepoLockRow(repo_path=canonical, run_id=run_id, acquired_at=_now())
                 )
                 await session.commit()
                 return True

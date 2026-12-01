@@ -22,22 +22,20 @@ def test_root_and_path_for(artifacts: Artifacts, tmp_path: Path) -> None:
 
 
 def test_write_json_creates_dirs(artifacts: Artifacts) -> None:
-    path = artifacts.write_json(
-        "run-1/nested/evidence.json", {"a": [1, {"b": None}]}
-    )
+    path = artifacts.write_json("run-1/nested/evidence.json", {"a": [1, {"b": None}]})
     assert path.parent.is_dir()
     assert json.loads(path.read_text(encoding="utf-8")) == {"a": [1, {"b": None}]}
 
 
 def test_write_json_accepts_path_for(artifacts: Artifacts) -> None:
-    path = artifacts.write_json(artifacts.path_for("run-2", "evidence.json"), {"ok": True})
+    path = artifacts.write_json(
+        artifacts.path_for("run-2", "evidence.json"), {"ok": True}
+    )
     assert json.loads(path.read_text(encoding="utf-8")) == {"ok": True}
 
 
 def test_write_text(artifacts: Artifacts) -> None:
-    path = artifacts.write_text(
-        artifacts.path_for("run-3", "report.md"), "# Report\n"
-    )
+    path = artifacts.write_text(artifacts.path_for("run-3", "report.md"), "# Report\n")
     assert path.read_text(encoding="utf-8") == "# Report\n"
 
 

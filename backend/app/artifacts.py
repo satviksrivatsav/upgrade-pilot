@@ -14,13 +14,19 @@ class Artifacts:
         self, root: str | Path | None = None, *, settings: Settings | None = None
     ) -> None:
         configured = (
-            root if root is not None else (settings if settings else Settings()).artifacts_root
+            root
+            if root is not None
+            else (settings if settings else Settings()).artifacts_root
         )
         self.root = Path(configured).resolve()
 
     def _resolve(self, path: str | Path) -> Path:
         candidate = Path(path)
-        resolved = candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
+        resolved = (
+            candidate.resolve()
+            if candidate.is_absolute()
+            else (self.root / candidate).resolve()
+        )
         if not resolved.is_relative_to(self.root):
             raise ValueError(f"artifact path escapes artifacts root: {path!r}")
         return resolved

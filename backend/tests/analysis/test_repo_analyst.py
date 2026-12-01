@@ -71,7 +71,11 @@ def _usage_by_symbol(output: RepoAnalystOutput, symbol: str) -> list[Usage]:
 
 
 def test_analyze_repo_returns_repo_analyst_output(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", MODULE_WITHOUT_USAGES)
     output = analyze_repo(tmp_path, "dep")
     assert isinstance(output, RepoAnalystOutput)
@@ -96,7 +100,11 @@ def test_analyze_repo_empty_repo(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_finds_plain_import(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\n")
     output = analyze_repo(tmp_path, "dep")
     found = [u for u in output.usages if u.file == "a.py" and u.symbol == "dep"]
@@ -109,7 +117,11 @@ def test_analyze_repo_finds_plain_import(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_finds_from_import(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "from dep import Foo\n")
     output = analyze_repo(tmp_path, "dep")
     found = _usage_by_symbol(output, "Foo")
@@ -121,7 +133,11 @@ def test_analyze_repo_finds_from_import(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_resolves_alias(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep as d\nd.Foo()\n")
     output = analyze_repo(tmp_path, "dep")
     calls = [u for u in output.usages if u.kind == UsageKind.CALL]
@@ -129,7 +145,11 @@ def test_analyze_repo_resolves_alias(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_finds_attribute_access(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\nx = dep.Foo.bar\n")
     output = analyze_repo(tmp_path, "dep")
     attrs = [u for u in output.usages if u.kind == UsageKind.ATTRIBUTE]
@@ -137,7 +157,11 @@ def test_analyze_repo_finds_attribute_access(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_finds_call(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "from dep import Foo\nFoo()\n")
     output = analyze_repo(tmp_path, "dep")
     calls = [u for u in output.usages if u.kind == UsageKind.CALL]
@@ -145,7 +169,11 @@ def test_analyze_repo_finds_call(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_finds_subclass(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "from dep import Base\nclass Sub(Base):\n    pass\n")
     output = analyze_repo(tmp_path, "dep")
     subs = [u for u in output.usages if u.kind == UsageKind.SUBCLASS]
@@ -153,7 +181,11 @@ def test_analyze_repo_finds_subclass(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_flags_star_import_as_reexport(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "from dep import *\n")
     output = analyze_repo(tmp_path, "dep")
     assert len(output.reexports) == 1
@@ -164,8 +196,12 @@ def test_analyze_repo_flags_star_import_as_reexport(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_flags_getattr_as_dynamic(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
-    _write(tmp_path, "a.py", "import dep\ngetattr(dep, \"something\")\n")
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
+    _write(tmp_path, "a.py", 'import dep\ngetattr(dep, "something")\n')
     output = analyze_repo(tmp_path, "dep")
     assert len(output.dynamic_usages) >= 1
     dyn = output.dynamic_usages[0]
@@ -175,7 +211,11 @@ def test_analyze_repo_flags_getattr_as_dynamic(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_flags_monkeypatch_as_dynamic(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\ndep.Foo = lambda: None\n")
     output = analyze_repo(tmp_path, "dep")
     assert len(output.dynamic_usages) >= 1
@@ -183,8 +223,14 @@ def test_analyze_repo_flags_monkeypatch_as_dynamic(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_does_not_match_comment_or_plain_string(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
-    _write(tmp_path, "a.py", "# dep mentioned in a comment\ns = \"dep is just a string\"\n")
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
+    _write(
+        tmp_path, "a.py", '# dep mentioned in a comment\ns = "dep is just a string"\n'
+    )
     output = analyze_repo(tmp_path, "dep")
     a_usages = [u for u in output.usages if u.file == "a.py"]
     assert a_usages == [], a_usages
@@ -192,7 +238,11 @@ def test_analyze_repo_does_not_match_comment_or_plain_string(tmp_path: Path) -> 
 
 
 def test_analyze_repo_no_false_positives_for_unrelated_module(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["other"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["other"]\n',
+    )
     _write(tmp_path, "a.py", MODULE_WITHOUT_USAGES)
     output = analyze_repo(tmp_path, "dep")
     assert output.usages == []
@@ -201,7 +251,11 @@ def test_analyze_repo_no_false_positives_for_unrelated_module(tmp_path: Path) ->
 
 
 def test_analyze_repo_project_layout(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\n")
     (tmp_path / "tests").mkdir()
     _write(tmp_path, "tests/test_a.py", "def test_x(): pass\n")
@@ -214,14 +268,22 @@ def test_analyze_repo_project_layout(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_checks_present_uses_task7(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\n")
     output = analyze_repo(tmp_path, "dep")
     assert CheckKind.PYTEST in output.checks_present
 
 
 def test_analyze_repo_import_submodule(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "from dep.sub import Foo\n")
     output = analyze_repo(tmp_path, "dep")
     assert len(output.usages) >= 1
@@ -229,7 +291,11 @@ def test_analyze_repo_import_submodule(tmp_path: Path) -> None:
 
 
 def test_analyze_repo_snippet_populated(tmp_path: Path) -> None:
-    _write(tmp_path, "pyproject.toml", '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n')
+    _write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\nname = "mini"\nversion = "0.1.0"\nrequires-python = ">=3.15"\ndependencies = ["dep"]\n',
+    )
     _write(tmp_path, "a.py", "import dep\n")
     output = analyze_repo(tmp_path, "dep")
     assert output.usages[0].snippet == "import dep"

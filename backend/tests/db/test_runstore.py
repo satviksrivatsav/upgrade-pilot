@@ -32,9 +32,7 @@ async def _new_run(
     )
 
 
-async def test_create_update_and_reload_run(
-    store: RunStore, tmp_path: Path
-) -> None:
+async def test_create_update_and_reload_run(store: RunStore, tmp_path: Path) -> None:
     created = await store.create_run(
         repo_path=str(tmp_path / "repo"),
         dep="alice",
@@ -52,9 +50,7 @@ async def test_create_update_and_reload_run(
     assert created.meta["note"] == "manual start"
     assert created.created_at
 
-    updated = await store.update_status(
-        created.run_id, RunStatus.SUCCESS_WITH_WARNINGS
-    )
+    updated = await store.update_status(created.run_id, RunStatus.SUCCESS_WITH_WARNINGS)
     assert updated.run_id == created.run_id
     assert updated.status is RunStatus.SUCCESS_WITH_WARNINGS
     assert updated.updated_at >= created.updated_at
@@ -93,9 +89,7 @@ async def test_events_are_ordered_and_cursor_filtered(store: RunStore) -> None:
     second = await store.append_event(
         run.run_id, "gate.requested", {"gate": "pre_migration"}
     )
-    third = await store.append_event(
-        run.run_id, "run.finished", {"status": "success"}
-    )
+    third = await store.append_event(run.run_id, "run.finished", {"status": "success"})
     assert first.id < second.id < third.id
     assert first.payload == {"step": 1}
     assert [e.kind for e in await store.list_events(run.run_id)] == [
@@ -103,9 +97,10 @@ async def test_events_are_ordered_and_cursor_filtered(store: RunStore) -> None:
         "gate.requested",
         "run.finished",
     ]
-    assert [
-        e.id for e in await store.list_events(run.run_id, since=first.id)
-    ] == [second.id, third.id]
+    assert [e.id for e in await store.list_events(run.run_id, since=first.id)] == [
+        second.id,
+        third.id,
+    ]
     assert await store.list_events(run.run_id, since=third.id) == []
 
     async with RunStore(database_url=store.database_url) as reopened:
