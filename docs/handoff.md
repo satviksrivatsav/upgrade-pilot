@@ -38,9 +38,6 @@
 - committed `evidence.json`+`migration-report.md` + sidecar `app.artifacts.Artifacts` `<artifacts_root>/<run_id>/`; `git format-patch <base>..HEAD -o` + plain `.patch` sidecar after artifacts commit; per-attempt retained; patch applies cleanly to base; originals byte-identical + original checkout untouched re-checked; `success-with-warnings`/`needs-manual-review`; c-strict `CheckToggles.c_strict`
 
 **Next task: Task 16 — LLM layer**
-- Files: Create `backend/app/evidence/*`, `backend/app/artifacts_out/*`; test `backend/tests/evidence/test_artifacts.py`
-- Interfaces: build `evidence.json` + `migration-report.md`; per-change `Evidence`; **`git format-patch` + `.patch`**; `migration-report.md`+`evidence.json` committed + sidecar; **warning label** (pre-existing + unresolved + needs-manual-review + originals proof); `success-with-warnings` (Q11.1); **c-strict** toggle; output layout. Consumes Tasks 12/13/14 + `app.artifacts` + `app.gitwork`.
-- **Review Focus #2 + Q11.** Evidence per change `{breaking_change,citation,usage,confidence,before→after,why_safe,tests_added,verification_result}`; also on `needs-manual-review`; patch applies to base; originals byte-identical proven; per-attempt commits retained.
 
 ---
 

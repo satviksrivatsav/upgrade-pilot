@@ -937,15 +937,31 @@ def test_originals_proof_git_ls_tree_failure_not_silent(tmp_path: Path) -> None:
 
 
 def test_originals_proof_base_test_unreadable_blob_not_silently_skipped(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     _, wt, _ = _make_worktree(tmp_path)
     _apply_rename(wt)
-    # corrupt base ref read for an original test: not silently `continue`d
-    # use a valid base commit but verify originals byte-identical honestly
+    # valid base + working blob reads -> byte-identical (honest distinction)
+    ok = originals_proof(wt, base=wt.commit)
+    assert ok["originals_byte_identical"] is True
+    assert ok["originals_modified"] is False
+    assert ok["originals_intact"] is True
+
+    # original test at base whose bytes cannot be read -> NOT silently `continue`d
+    import app.evidence.evidence as evidence_mod
+
+    real_blob_bytes = evidence_mod._blob_bytes
+
+    def _blob_bytes_none(root: Path, commit: str, rel: str) -> bytes | None:
+        if rel.endswith("test_call.py"):
+            return None  # git show base:<test> would fail
+        return real_blob_bytes(root, commit, rel)
+
+    monkeypatch.setattr(evidence_mod, "_blob_bytes", _blob_bytes_none)
     proof = originals_proof(wt, base=wt.commit)
-    assert proof["originals_byte_identical"] is True
-    assert proof["originals_modified"] is False
+    assert proof["originals_byte_identical"] is False
+    assert proof["originals_modified"] is True
+    assert proof["originals_intact"] is False
 
 
 def test_post_commit_originals_recheck_folded_into_status_proof_report(
