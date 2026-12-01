@@ -22,6 +22,7 @@ from pathlib import Path
 
 from app.contracts import AppliedChange, MigrationEngineerOutput, WarningLabel
 from app.gitwork import (
+    RestoreResult,
     Worktree,
     commit_attempt,
     gitcmd,
@@ -39,10 +40,11 @@ _TEST_PATTERNS = ("test_*.py", "*_test.py")
 
 @dataclass(frozen=True)
 class _OriginalTest:
-    """Bytes and digest of a test file that predates this run."""
+    """Base-commit blob sha plus the attempt-start bytes and digest of a test."""
 
     data: bytes
     sha256: str
+    blob_sha: str
 
 
 @dataclass(frozen=True)
@@ -80,29 +82,54 @@ def _inside_worktree(root: Path, raw: str, *, kind: str) -> tuple[Path, str]:
     if target == root or not target.is_relative_to(root):
         raise PlanError(f"{kind} path escapes the worktree root: {raw}")
     rel = target.relative_to(root)
-    if rel.parts and rel.parts[0] == ".git":
+    if ".git" in rel.parts:
         raise PlanError(f"{kind} path targets .git, not the worktree: {raw}")
     return target, rel.as_posix()
 
 
-def _original_tests(worktree: Worktree, root: Path) -> dict[str, _OriginalTest]:
-    """Test files present in the worktree's base commit, snapshotted byte-exactly.
+def _blob_sha(root: Path, rel: str) -> str:
+    """Git blob sha of a working-tree file's raw bytes (no filters)."""
+    return gitcmd.git_output(root, "hash-object", "--no-filters", "--", rel)
 
-    Using the base tree (not HEAD) keeps the definition stable across retries:
-    tests added by an earlier attempt are not "original" repository tests.
+
+def _original_tests(worktree: Worktree, root: Path) -> dict[str, _OriginalTest]:
+    """Test files present in the base commit, referenced by blob sha.
+
+    The reference is the base-commit blob, never HEAD and never the mutable
+    working tree: a test file changed between attempts is detected instead of
+    being adopted as the new baseline. Using the base tree also keeps the
+    definition stable across retries (tests added by an earlier attempt are not
+    original repository tests).
     """
     commit = worktree.commit or "HEAD"
-    raw = gitcmd.git_output(worktree.path, "ls-tree", "-r", "-z", "--name-only", commit)
+    raw = gitcmd.git_output(worktree.path, "ls-tree", "-r", "-z", "--full-tree", commit)
     originals: dict[str, _OriginalTest] = {}
-    for rel in raw.split("\0"):
-        if not rel or not _is_test_name(Path(rel).name):
+    for entry in raw.split("\0"):
+        if not entry:
             continue
+        meta, _, rel = entry.partition("\t")
+        if not rel:
+            continue
+        fields = meta.split()
+        if len(fields) < 3 or fields[1] != "blob":
+            continue
+        if not _is_test_name(Path(rel).name):
+            continue
+        blob_sha = fields[2]
         path = root / rel
         if not path.is_file():
             raise PlanError(f"original test is missing before the attempt: {rel}")
         data = path.read_bytes()
+        current_blob = _blob_sha(worktree.path, rel)
+        if current_blob != blob_sha:
+            raise PlanError(
+                "original test differs from the base commit before the attempt: "
+                f"{rel} (base {blob_sha}, working tree {current_blob})"
+            )
         originals[rel] = _OriginalTest(
-            data=data, sha256=hashlib.sha256(data).hexdigest()
+            data=data,
+            sha256=hashlib.sha256(data).hexdigest(),
+            blob_sha=blob_sha,
         )
     return originals
 
@@ -122,8 +149,12 @@ def _validate_change(
     target, rel = _inside_worktree(root, change.file, kind="change")
     # No test file is ever an edit target: originals are protected by ruling,
     # and tests added by an earlier attempt stay untouched as well.
-    if _is_test_name(target.name) or rel in originals:
+    if rel in originals:
         raise PlanError(f"refusing to edit an original test: {rel}")
+    if _is_test_name(target.name):
+        raise PlanError(
+            f"refusing to edit a test file: {rel}; add a new test file instead"
+        )
     if not target.is_file():
         raise PlanError(f"change target does not exist or is not a file: {rel}")
     return _ValidatedChange(change=change, target=target, rel=rel)
@@ -133,21 +164,17 @@ def _validate_new_test(
     root: Path,
     new_test: NewTestFile,
     originals: dict[str, _OriginalTest],
-    *,
-    add_tests: bool,
 ) -> _ValidatedNewTest:
+    """Validate a test file that will actually be added (add-tests is on)."""
     target, rel = _inside_worktree(root, new_test.path, kind="test")
     if not _is_test_name(target.name):
         raise PlanError(
             f"new test path is not a test file (test_*.py or *_test.py): {rel}"
         )
-    if add_tests:
-        if rel in originals:
-            raise PlanError(f"refusing to overwrite an original test: {rel}")
-        if target.exists() or target.is_symlink():
-            raise PlanError(
-                f"new test path already exists; refusing to overwrite: {rel}"
-            )
+    if rel in originals:
+        raise PlanError(f"refusing to overwrite an original test: {rel}")
+    if target.exists() or target.is_symlink():
+        raise PlanError(f"new test path already exists; refusing to overwrite: {rel}")
     return _ValidatedNewTest(new_test=new_test, target=target, rel=rel)
 
 
@@ -202,19 +229,50 @@ def _add_tests(validated: list[_ValidatedNewTest]) -> list[str]:
     return added
 
 
-def _verify_original_tests(root: Path, originals: dict[str, _OriginalTest]) -> None:
-    """Fail the attempt if any original test vanished or changed by one byte."""
+def _verify_original_tests(
+    worktree: Worktree, root: Path, originals: dict[str, _OriginalTest]
+) -> None:
+    """Fail if an original test vanished or stopped matching its base blob."""
     for rel, original in originals.items():
         path = root / rel
         if not path.is_file():
             raise PlanError(f"original test was deleted during the attempt: {rel}")
         actual = path.read_bytes()
         digest = hashlib.sha256(actual).hexdigest()
-        if actual != original.data or digest != original.sha256:
+        current_blob = _blob_sha(worktree.path, rel)
+        if (
+            current_blob != original.blob_sha
+            or actual != original.data
+            or digest != original.sha256
+        ):
             raise PlanError(
                 "original test was modified during the attempt: "
-                f"{rel} (sha256 {original.sha256} -> {digest})"
+                f"{rel} (base {original.blob_sha} -> working tree {current_blob})"
             )
+
+
+def _rollback_summary(result: RestoreResult) -> str:
+    parts = [
+        f"changed={result.changed}",
+        f"HEAD {result.before} -> {result.after}",
+    ]
+    if result.discarded_commits:
+        parts.append(f"discarded commits: {', '.join(result.discarded_commits)}")
+    if result.dirty_paths:
+        parts.append(f"discarded paths: {', '.join(result.dirty_paths)}")
+    return "; ".join(parts)
+
+
+def _attach_rollback(exc: BaseException, result: RestoreResult) -> None:
+    """Attach the explicit rollback report to the failure that caused it."""
+    try:
+        exc.restore = result
+    except AttributeError, TypeError:
+        pass
+    try:
+        exc.add_note(f"rollback: {_rollback_summary(result)}")
+    except AttributeError, TypeError:
+        pass
 
 
 def _commit_message(
@@ -264,35 +322,50 @@ def apply(
     try:
         originals = _original_tests(worktree, root)
         changes = [_validate_change(root, change, originals) for change in plan.changes]
-        new_tests = [
-            _validate_new_test(root, new_test, originals, add_tests=plan.add_tests)
-            for new_test in plan.tests_to_add
-        ]
-        rels = [item.rel for item in new_tests]
-        if len(rels) != len(set(rels)):
-            raise PlanError(f"duplicate new test paths in plan: {sorted(rels)}")
+        new_tests: list[_ValidatedNewTest] = []
+        if plan.add_tests:
+            new_tests = [
+                _validate_new_test(root, new_test, originals)
+                for new_test in plan.tests_to_add
+            ]
+            rels = [item.rel for item in new_tests]
+            if len(rels) != len(set(rels)):
+                raise PlanError(f"duplicate new test paths in plan: {sorted(rels)}")
 
         applied = _apply_changes(changes, warnings)
         added = _add_tests(new_tests) if plan.add_tests else []
-        _verify_original_tests(root, originals)
+        _verify_original_tests(worktree, root, originals)
         commit = commit_attempt(
             worktree, _commit_message(applied, added, retry_feedback)
         )
-    except BaseException:
-        restore(worktree, snap, force=True)
+    except BaseException as exc:
+        result = restore(worktree, snap, force=True)
+        _attach_rollback(exc, result)
         raise
 
     repo_untouched_after = original_tree_untouched(worktree.repo)
-    if repo_untouched_before and not repo_untouched_after:
+    if not repo_untouched_after:
         warnings.append(
             WarningLabel(
                 kind="original-tree-modified",
-                message="the original repository checkout changed during the attempt",
-                details={"repo": str(worktree.repo.path)},
+                message=(
+                    "the original repository checkout is not untouched after the "
+                    f"attempt (before={repo_untouched_before}, "
+                    f"after={repo_untouched_after})"
+                ),
+                details={
+                    "repo": str(worktree.repo.path),
+                    "untouched_before": repo_untouched_before,
+                    "untouched_after": repo_untouched_after,
+                },
             )
         )
 
-    skipped = [item.rel for item in new_tests if not plan.add_tests]
+    skipped = (
+        []
+        if plan.add_tests
+        else [Path(new_test.path).as_posix() for new_test in plan.tests_to_add]
+    )
     if skipped:
         warnings.append(
             WarningLabel(

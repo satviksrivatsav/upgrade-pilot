@@ -276,6 +276,26 @@ def test_failed_attempt_rolls_back_worktree_and_keeps_originals_intact(
     assert original_tree_untouched(repo) is True
 
 
+def test_failed_attempt_reports_its_rollback(worktree) -> None:
+    with pytest.raises(PlanError, match="not found") as caught:
+        apply(
+            _plan(
+                changes=[
+                    _change(),
+                    _change(before="absent_symbol", after="replacement"),
+                ]
+            ),
+            worktree,
+        )
+
+    report = caught.value.restore
+    assert report.after == worktree.commit
+    assert report.changed is True
+    assert report.discarded_commits == ()
+    assert report.dirty_paths
+    assert any("rollback" in note for note in caught.value.__notes__)
+
+
 # --- add-tests ------------------------------------------------------------------------
 
 
@@ -366,6 +386,34 @@ def test_add_tests_off_skips_loudly_and_adds_nothing(worktree) -> None:
     assert len(out.commits) == 1
 
 
+def test_add_tests_off_skips_invalid_payload_without_aborting(worktree) -> None:
+    out = apply(
+        _plan(
+            changes=[_change()],
+            tests_to_add=[
+                NewTestFile(path="app/helper.py", content="not a test\n"),
+                NewTestFile(path="../escape_test.py", content="x\n"),
+            ],
+            add_tests=False,
+        ),
+        worktree,
+    )
+
+    assert not (worktree.path / "app" / "helper.py").exists()
+    assert out.tests_added == []
+    skipped = [w for w in out.warnings if w.kind == "add-tests-skipped"]
+    assert len(skipped) == 1
+    assert skipped[0].details["skipped"] == ["app/helper.py", "../escape_test.py"]
+    assert "app/helper.py" in out.notes
+    assert "add_tests is disabled" in out.notes
+    assert (
+        (worktree.path / "app" / "demo.py")
+        .read_text(encoding="utf-8")
+        .endswith("return new_name()\n")
+    )
+    assert len(out.commits) == 1
+
+
 def test_add_tests_rejects_non_test_path(worktree) -> None:
     with pytest.raises(PlanError, match="test file"):
         apply(
@@ -401,6 +449,71 @@ def test_rejects_editing_an_original_test(worktree) -> None:
     assert original_path.read_bytes() == original_bytes
     assert _git(worktree.path, "rev-parse", "HEAD") == worktree.commit
     assert _git(worktree.path, "status", "--porcelain") == ""
+
+
+def test_apply_refuses_when_original_test_differs_from_base_commit(worktree) -> None:
+    test_path = worktree.path / "tests" / "test_demo.py"
+    tampered = ORIGINAL_TEST + "# out-of-band formatter change\n"
+    test_path.write_text(tampered, encoding="utf-8")
+    tampered_head = commit_attempt(worktree, "out-of-band test change")
+
+    with pytest.raises(PlanError, match="differs from the base commit"):
+        apply(_plan(changes=[_change()]), worktree)
+
+    # Refusing leaves the out-of-band state alone: apply never rewrites originals.
+    assert _git(worktree.path, "rev-parse", "HEAD") == tampered_head
+    assert _git(worktree.path, "status", "--porcelain") == ""
+    assert test_path.read_text(encoding="utf-8") == tampered
+    assert (worktree.path / "app" / "demo.py").read_text(encoding="utf-8") == SOURCE
+
+
+def test_refuses_editing_a_test_file_added_after_base(worktree) -> None:
+    generated = worktree.path / "tests" / "test_generated.py"
+    generated_text = "def test_generated():\n    assert True\n"
+    generated.write_text(generated_text, encoding="utf-8")
+    generated_head = commit_attempt(worktree, "add generated test")
+
+    with pytest.raises(PlanError, match="refusing to edit a test file"):
+        apply(
+            _plan(
+                changes=[
+                    _change(
+                        file="tests/test_generated.py",
+                        before="assert True",
+                        after="assert 1 == 1",
+                    )
+                ]
+            ),
+            worktree,
+        )
+
+    assert generated.read_text(encoding="utf-8") == generated_text
+    assert _git(worktree.path, "rev-parse", "HEAD") == generated_head
+    assert _git(worktree.path, "status", "--porcelain") == ""
+
+
+def test_attempt_that_deletes_an_original_test_is_rejected(
+    worktree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.migration import engineer
+
+    original_path = worktree.path / "tests" / "test_demo.py"
+    original_bytes = original_path.read_bytes()
+    real_apply_changes = engineer._apply_changes
+
+    def deleting_apply_changes(validated, warnings):
+        applied = real_apply_changes(validated, warnings)
+        original_path.unlink()
+        return applied
+
+    monkeypatch.setattr(engineer, "_apply_changes", deleting_apply_changes)
+    with pytest.raises(PlanError, match="deleted during the attempt"):
+        apply(_plan(changes=[_change()]), worktree)
+
+    assert _git(worktree.path, "rev-parse", "HEAD") == worktree.commit
+    assert _git(worktree.path, "status", "--porcelain") == ""
+    assert original_path.read_bytes() == original_bytes
+    assert (worktree.path / "app" / "demo.py").read_text(encoding="utf-8") == SOURCE
 
 
 def test_reject_attempt_that_modifies_original_test_through_alias(
@@ -442,6 +555,7 @@ def test_reject_attempt_that_modifies_original_test_through_alias(
         "app/../../escape.py",
         "/tmp/upgrade-pilot-task12-escape.py",
         ".git/config",
+        "vendor/.git/config",
     ],
 )
 def test_rejects_change_paths_outside_the_worktree(worktree, path: str) -> None:
@@ -486,3 +600,39 @@ def test_original_repo_tree_is_untouched(repo: Path, worktree) -> None:
     assert (repo / "app" / "demo.py").read_text(encoding="utf-8") == original_source
     assert (repo / "tests" / "test_demo.py").read_bytes() == original_test
     assert _git(worktree.path, "rev-parse", "HEAD") == out.commits[0]
+
+
+@pytest.mark.parametrize(
+    ("untouched_before", "untouched_after", "expect_warning"),
+    [(True, False, True), (False, False, True), (False, True, False)],
+)
+def test_original_tree_warning_reflects_after_state(
+    worktree,
+    monkeypatch: pytest.MonkeyPatch,
+    untouched_before: bool,
+    untouched_after: bool,
+    expect_warning: bool,
+) -> None:
+    states = iter([untouched_before, untouched_after])
+    monkeypatch.setattr(
+        "app.migration.engineer.original_tree_untouched",
+        lambda repo: next(states),
+    )
+
+    out = apply(_plan(changes=[_change()]), worktree)
+
+    flagged = [w for w in out.warnings if w.kind == "original-tree-modified"]
+    assert bool(flagged) is expect_warning
+    if flagged:
+        assert flagged[0].details["untouched_before"] is untouched_before
+        assert flagged[0].details["untouched_after"] is untouched_after
+
+
+# --- gitwork primitive is a deliberate public export ----------------------------------
+
+
+def test_gitcmd_is_exported_from_gitwork() -> None:
+    from app import gitwork
+
+    assert "gitcmd" in gitwork.__all__
+    assert gitwork.gitcmd.git_output is not None

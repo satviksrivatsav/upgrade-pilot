@@ -1,5 +1,6 @@
 """Local-only git/worktree manager for isolated dependency upgrades."""
 
+from app.gitwork import gitcmd
 from app.gitwork.errors import (
     GitError,
     GitWorkError,
@@ -35,6 +36,7 @@ __all__ = [
     "cleanup",
     "commit_attempt",
     "create_worktree",
+    "gitcmd",
     "original_tree_untouched",
     "repo_lock",
     "restore",
