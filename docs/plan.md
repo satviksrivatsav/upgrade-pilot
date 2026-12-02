@@ -207,7 +207,9 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** `Approval{gate,decision,user,timestamp,notes}`; `request_gate(run, gate, payload)`; `approve/reject`; persisted; no timeout; **reject→cancelled**; **pre-existing-failures modal payload** (list; abort→cancelled/proceed→continue); **two gates only**; no per-retry; checkpoint resume. **Review Focus #5 test.**
 
-- [ ] **Step 1: Write failing test** gate1 pause+approve; reject→cancelled; pre-existing modal abort/proceed; resume; no timeout. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing test** gate1 pause+approve; reject→cancelled; pre-existing modal abort/proceed; resume; no timeout. **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
+
+**Ruling (Task 18):** `app.gates` standalone package; `Approval{gate,decision,user,timestamp,notes}` (pydantic, extra=forbid; NOT a locked contract; `app.db.records.Approval` still persisted form); `request_gate(run,gate,payload)->GateRequest` (sync; validates gate ∈ {gate1,gate2,pre_existing}; pre-existing payload built via `pre_existing_payload`; no store arg → persistence separate); `approve`/`reject` async + optional `store` + `user`/`notes`/`timestamp`; persisted via `app.db.RunStore.record_approval` (gate→`approve`/`reject`, pre-existing→`proceed`/`abort`); `record_approval` tolerant if store lacks method; no timeout; reject→cancelled; `normalize_decision`/`normalize_pre_existing` moved from `app.graph.nodes`, `_norm_decision`/`_norm_pre_existing` kept as wrappers; `gate_outcome`; `PRE_EXISTING`=`pre_existing` separate from `GATES={gate1,gate2}`; `app.graph` gate1/gate2/pre_existing use `request_gate`+persist Approval; checkpoint resume unchanged. — cost if wrong: `approve`/`reject` async (not sync) callers must await; `request_gate` doesn't persist request, only returns payload. TDD; **443 passed**; ruff clean. No contracts modified. — `Task 18: complete (commits 4a53ef1..ae96f6a, review clean)`
 
 ### Task 19: HTTP API + SSE + artifacts + cancel + retry controls
 

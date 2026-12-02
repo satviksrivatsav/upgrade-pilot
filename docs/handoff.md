@@ -2,8 +2,8 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD:** Task 17 `f5a0520` + fix `94e0876` + docs; clean tree
-**Status:** Tasks 1–17 complete (**421 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
+**HEAD:** Task 18 `ae96f6a` + Task 17 fix `94e0876`; clean tree
+**Status:** Tasks 1–18 complete (**443 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
 ### Task 16 review round 1 — fixes (review clean)
@@ -40,6 +40,8 @@
 **Ruling (Task 17):** see `docs/plan.md`. **Cost if wrong:** explicit-edge retry duplicates Task-14 loop rather than `RetryController.run`; `MemorySaver` not durable cross-process without `RunStore`; no-LLM default planner empty changes; real-uv migration path deferred to Task 23 e2e; pre-existing modal ordering before GATE1 (spec-consistent); `evidence_at_bound` default `proceed-with-flagged-gaps`. 
 **Task 17: complete (commits 321d141..f5a0520 + fix round 94e0876, review clean)**
 **Task 17 fix round 1/5** (separate reviewer `ses_dc8a6261dffeH8aHLgnVJnwtAA`): C1 clamp NMR; C2 safe-default reject/abort; C3 apply_fn→migration-caused; I1 retry_budget; I2 c_strict/add_tests; I3 drop commit_fn; I4 merge warnings; I5 check-discovery; I8 unresolved; I9 latest uv_failed; +7 tests; **421 passed**; ruff clean. Noted not fully implemented: I6 request-type routing, I7 evidence_attested no-op, C3-full restore/repair, I10 no-op/uv-bump honesty, extend/re-trigger (Task19), M9 msgpack, ERROR not produced. `f5a0520..94e0876`.
+
+**Last completed task: Task 18 — Gate mechanics + persisted approvals + pre-existing modal + cancel + resume (`app.gates`; `Approval{gate,decision,user,timestamp,notes}`; `request_gate`; `approve`/`reject` persisted; no timeout; reject→cancelled; pre-existing abort→cancelled/proceed→continue; two gates only + separate modal; no per-retry; checkpoint resume; 22 TDD tests).**
 
 **Last completed task: Task 12 — Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals)** (commits `55f7edf` + fix `9ecd0d1`, base `b7f8bd4`)
 - `backend/app/migration/*`: `engineer.py`, `models.py`, `errors.py`, `__init__.py`; test `backend/tests/migration/test_migration_engineer.py` — **32 TDD tests** (+fix-round); subagent-driven TDD, reviewed (spec ✅ + quality approved after 1 fix round; deferred minors listed below)
@@ -171,9 +173,10 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **421 passed**
-4. Task 17 complete; next per `docs/plan.md`: **Task 18 — Gate mechanics + persisted approvals + pre-existing modal + cancel + resume**; TDD; commit
+3. `cd backend && uv run pytest -q` → expect **443 passed**
+4. Tasks 17–18 complete; next per `docs/plan.md`: **Task 19 — HTTP API + SSE + artifacts + cancel + retry controls**; TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
 
 **Task 16: complete (commits c2e46eb..97b8a58, review clean)**
+**Task 18: complete (commits 4a53ef1..ae96f6a, review clean)**
