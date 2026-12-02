@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–17 complete (see `docs/handoff.md`); Tasks 18–24 not started. Updated after every major task.
+> **Progress:** Tasks 1–20 complete (see `docs/handoff.md`); Tasks 21–24 not started. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
@@ -229,7 +229,9 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** repo path input; library dropdown (from `/libraries`); **current auto-shown**; **target dropdown (fetched) + manual option**; **confirmation modal upgrade/downgrade**; toggles (add-tests; conditional check toggles); calls Task 19 API. 
 
-- [ ] **Step 1: Write failing component test.** **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS + `npm run build`. **Step 5: Commit.**
+- [x] **Step 1: Write failing component test.** **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS + `npm run build`. **Step 5: Commit.**
+
+**Ruling (Task 20):** frontend-only slice on stock React19+TS scaffold + **Vitest + @testing-library/react** (jsdom; `npm test`=`vitest run`; `vitest.config.ts`); calls Task-19 API. repo path input→`POST /repos/inspect`; **library dropdown** `GET /repos/{id}/libraries` (fallback inspect list; non-silent); **current auto-shown** `GET /libraries/{dep}/current?repo_id=`; **target** `GET /libraries/{dep}/versions` **+ manual option**; manual locally validated (non-empty, no whitespace, ≠current) **and** backend re-validates at `POST /runs`; **confirmation modal labels upgrade vs downgrade** (`Confirm upgrade`/`Confirm downgrade`, dep+from→to, `same`→blocked); confirm→`POST /runs` `{confirm_direction:true, direction, from_version, to_version, confirmation{dep,from_version,to_version,direction}, toggles, add_tests}` matching `app.api.schemas.RunCreateRequest`(extra=forbid); **toggles** add-tests + **conditional check toggles shown only for detected tools** (pytest/typecheck/static/lint/format); **no silent anything** (discovery/listing failures surfaced; no silent `null→ALL`; `conditionalChecks(null/[])→[]`); local version mirror of backend `app.uv.versions._compare`. Added **`GET /repos/{repo_id}/checks`** (backend, TDD) → `app.checks.discover_checks`, sorted unique `CheckKind`, 404 unknown repo, 400 on error; **no locked contract modified**; removed unused `@testing-library/jest-dom` + unreferenced scaffold assets. — cost if wrong: local direction/version compare mirrors backend but backend re-validates; `GET /repos/{id}/checks` additive. TDD; frontend `npm test` **25** + `npm run build`; backend **461 passed**; ruff clean. — `Task 20: complete (commits 7950921..e42ba8d, review clean)`
 
 ### Task 21: Frontend — run view + SSE + gates + pre-existing modal + warning label + patch download
 
