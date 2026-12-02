@@ -2,7 +2,7 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD:** Task 20 `e42ba8d` + Task 19 `294dad7` + Task 18 `ae96f6a` + final-review fix pass `caca22a`; clean tree
+**HEAD:** Task 20 `18f8c5c` (code `e42ba8d`, docs `18f8c5c`) + Task 19 `294dad7` + Task 18 `ae96f6a` + final-review fix pass `caca22a`; clean tree
 **Status:** Tasks 1–20 complete + final-review fix pass (**backend 461 passed**; frontend **25 vitest** + `npm run build`; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
