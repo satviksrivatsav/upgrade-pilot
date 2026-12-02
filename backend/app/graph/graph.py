@@ -46,7 +46,6 @@ def build_graph(
     validate_fn: Callable[..., Any] | None = None,
     create_worktree_fn: Callable[..., Any] | None = None,
     emit_fn: Callable[..., Any] | None = None,
-    commit_fn: Callable[..., Any] | None = None,
     upgrade_fn: Any = _UNSET,
     checks: list[CheckKind] | None = None,
     retry_budget: int = DEFAULT_RETRY_BUDGET,
@@ -65,7 +64,10 @@ def build_graph(
     N=2 per verification stage, only migration-caused consumes budget) and
     ``evidence_loop_budget`` (Sufficient Evidence? N=2) are bounded.
     """
-    _ = (c_strict, add_tests)  # carried in CheckToggles on state, not here
+    if retry_budget < 0:
+        raise ValueError("retry_budget must be >= 0")
+    if evidence_loop_budget < 0:
+        raise ValueError("evidence_loop_budget must be >= 0")
     deps = GraphDeps(
         research_fn=research_fn or _default_research,
         analyze_fn=analyze_fn or _default_analyze,
@@ -77,9 +79,11 @@ def build_graph(
         validate_fn=validate_fn or validate_repo,
         create_worktree_fn=create_worktree_fn or create_worktree,
         emit_fn=emit_fn or _default_emit,
-        commit_fn=commit_fn or _default_commit,
         upgrade_fn=(None if upgrade_fn is _UNSET else upgrade_fn),
         checks=checks,
+        retry_budget=retry_budget,
+        c_strict=c_strict,
+        add_tests=add_tests,
         settings=settings,
         store=store,
         evidence_at_bound=evidence_at_bound,
@@ -301,12 +305,6 @@ def _default_emit(worktree: Any, **kwargs: Any) -> Any:
     from app.artifacts_out import emit_artifacts
 
     return emit_artifacts(worktree, **kwargs)
-
-
-def _default_commit(worktree: Any, msg: str) -> str:
-    from app.gitwork import commit_attempt
-
-    return commit_attempt(worktree, msg)
 
 
 # late binding for planning (avoids circular import at module load)

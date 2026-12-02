@@ -569,3 +569,165 @@ async def test_checkpoint_resume_via_runstore(tmp_path):
     assert saved  # checkpoints persisted
     assert any(k[1] == "report" for k in saved)
     assert result["status"].value == "success"
+
+
+# --- fix-round regression tests (review C1/C2/I1/I2/I4/C3) -------------------
+@pytest.mark.asyncio
+async def test_c1_nmr_never_downgraded_to_success(tmp_path):
+    repo = make_repo(tmp_path)
+
+    def emit(worktree, **kw):
+        from types import SimpleNamespace
+
+        from app.contracts import RunStatus
+
+        return SimpleNamespace(
+            status=RunStatus.SUCCESS,  # malicious/buggy emitter
+            report_path=None,
+            evidence_json_path=None,
+            patch_path=None,
+            output_layout={},
+        )
+
+    g = build_graph(
+        **common_deps(
+            verify_fn=lambda wt, b, c, t, a: verification(
+                passed=False,
+                failure_analysis=[migration_caused()],
+                regressions=["pytest"],
+            ),
+            emit_fn=emit,
+            retry_budget=0,
+        )
+    )
+    result = await drive(g, repo)
+    assert result["needs_manual_review"] is True
+    assert result["status"].value == "needs-manual-review"  # never success
+
+
+def test_c2_gate_safe_default_reject():
+    from app.graph.nodes import _norm_decision
+
+    assert _norm_decision(None, kind="gate1") == "reject"
+    assert _norm_decision({}, kind="gate1") == "reject"
+    assert _norm_decision("garbage", kind="gate1") == "reject"
+    assert _norm_decision("", kind="gate1") == "reject"
+    assert _norm_decision("rejected", kind="gate1") == "reject"
+    assert (
+        _norm_decision({"decision": "approve", "approve": False}, kind="gate1")
+        == "reject"
+    )
+    assert _norm_decision({"approve": False}, kind="gate1") == "reject"
+    assert _norm_decision({"decision": "approve"}, kind="gate1") == "approve"
+    assert _norm_decision("approve", kind="gate1") == "approve"
+
+
+def test_c2_preexisting_safe_default_abort():
+    from app.graph.nodes import _norm_pre_existing
+
+    assert _norm_pre_existing(None)[0] == "abort"
+    assert _norm_pre_existing({})[0] == "abort"
+    assert _norm_pre_existing("garbage")[0] == "abort"
+    assert _norm_pre_existing("")[0] == "abort"
+    assert _norm_pre_existing("proceed")[0] == "proceed"
+    assert _norm_pre_existing({"decision": "abort"})[0] == "abort"
+
+
+@pytest.mark.asyncio
+async def test_i1_retry_budget_wired_and_reported(tmp_path):
+    repo = make_repo(tmp_path)
+    calls = {"migration": 0}
+
+    def apply_fn(plan, wt, feedback):
+        calls["migration"] += 1
+        return mig_out()
+
+    g = build_graph(
+        **common_deps(
+            apply_fn=apply_fn,
+            verify_fn=lambda wt, b, c, t, a: verification(
+                passed=False,
+                failure_analysis=[migration_caused()],
+                regressions=["pytest"],
+            ),
+            retry_budget=5,
+        )
+    )
+    result = await drive(g, repo)
+    assert calls["migration"] == 6  # initial + 5
+    assert result["retry_attempts_used"] == 5
+    assert result["retry_result"]["retry_budget"] == 5
+    assert result["retry_budget"] == 5
+
+
+@pytest.mark.asyncio
+async def test_i2_c_strict_add_tests_wired(tmp_path):
+    repo = make_repo(tmp_path)
+    seen = {}
+
+    def plan_fn(impact, repo, research, add_tests):
+        seen["add_tests"] = add_tests
+        from app.migration import MigrationPlan
+
+        return MigrationPlan(changes=[], tests_to_add=[], add_tests=add_tests)
+
+    def emit(worktree, **kw):
+        from types import SimpleNamespace
+
+        from app.contracts import RunStatus
+
+        seen["c_strict"] = kw.get("c_strict")
+        seen["toggles"] = kw.get("toggles").model_dump() if kw.get("toggles") else {}
+        return SimpleNamespace(
+            status=RunStatus.SUCCESS,
+            report_path=None,
+            evidence_json_path=None,
+            patch_path=None,
+            output_layout={},
+        )
+
+    g = build_graph(
+        **common_deps(plan_fn=plan_fn, emit_fn=emit, c_strict=True, add_tests=True)
+    )
+    result = await drive(g, repo)
+    assert seen["add_tests"] is True
+    assert seen["c_strict"] is True
+    assert (
+        result["toggles"]["c_strict"] is True and result["toggles"]["add_tests"] is True
+    )
+
+
+@pytest.mark.asyncio
+async def test_i4_migration_warnings_surfaced(tmp_path):
+    repo = make_repo(tmp_path)
+    from app.contracts import WarningLabel
+
+    def apply_fn(plan, wt, feedback):
+        return MigrationEngineerOutput(
+            applied_changes=[],
+            commits=[],
+            tests_added=[],
+            notes="",
+            warnings=[
+                WarningLabel(kind="empty-plan", message="no changes", details={})
+            ],
+        )
+
+    g = build_graph(**common_deps(apply_fn=apply_fn))
+    result = await drive(g, repo)
+    kinds = [w["kind"] for w in result["warnings"]]
+    assert "empty-plan" in kinds
+
+
+@pytest.mark.asyncio
+async def test_c3_apply_fn_failure_not_propagated_silently(tmp_path):
+    repo = make_repo(tmp_path)
+
+    def apply_fn(plan, wt, feedback):
+        raise RuntimeError("before not found")
+
+    g = build_graph(**common_deps(apply_fn=apply_fn, retry_budget=1))
+    result = await drive(g, repo)
+    assert result["status"].value == "needs-manual-review"  # not a propagated crash
+    kinds = [w["kind"] for w in result["warnings"]]
+    assert "apply-failed" in kinds

@@ -105,50 +105,121 @@ def _direction_of(state: Any) -> Direction:
     return Direction(d.value if isinstance(d, Direction) else d)
 
 
+_APPROVE_TOKENS = frozenset(
+    {"approve", "approved", "accept", "accepted", "yes", "true", "1", "ok"}
+)
+_REJECT_PREFIXES = ("reject", "cancel", "deny", "no", "false", "abort")
+
+
+def _truthy(v: Any) -> bool:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "approve",
+            "approved",
+            "proceed",
+            "ok",
+        )
+    return bool(v)
+
+
+def _is_reject(val: str) -> bool:
+    return any(val.startswith(p) for p in _REJECT_PREFIXES) or val in {
+        "rejected",
+        "denied",
+    }
+
+
 def _norm_decision(resume: Any, *, kind: str) -> str:
-    """Normalize an interrupt resume value to a canonical decision string."""
+    """Normalize an interrupt resume value. **Safe default = reject** (never silently approve).
+
+    Requires an explicit approval token; unknown/empty/missing/garbage -> reject.
+    ``approve: false`` (or ``approved: false``) always -> reject, even if a
+    ``decision`` says approve. Reject tokens match ``reject*``/``cancel*``/etc.
+    """
+    if kind == PRE_EXISTING_GATE:  # not used; pre-existing uses _norm_pre_existing
+        return _norm_pre_existing(resume)[0]
+    if isinstance(resume, bool):
+        return "approve" if resume else "reject"
     if isinstance(resume, dict):
+        # explicit negative approval key wins
+        for key in ("approve", "approved", "accept", "accepted"):
+            if key in resume and not _truthy(resume.get(key)):
+                return "reject"
+        # explicit reject key
+        for rk in ("reject", "rejected", "cancel", "cancelled", "abort", "deny"):
+            if rk in resume and _truthy(resume.get(rk)):
+                return "reject"
         if resume.get("decision") is not None:
             raw = resume.get("decision")
-        elif "approve" in resume:
-            raw = "approve" if resume.get("approve") else "reject"
         elif resume.get("action") is not None:
             raw = resume.get("action")
         elif resume.get("answer") is not None:
             raw = resume.get("answer")
+        elif "approve" in resume:
+            raw = "approve" if _truthy(resume.get("approve")) else "reject"
+        elif "approved" in resume:
+            raw = "approve" if _truthy(resume.get("approved")) else "reject"
         else:
             raw = ""
     else:
         raw = resume
     val = str(raw).strip().lower() if raw is not None else ""
-    if kind == PRE_EXISTING_GATE:
-        if val in ("abort", "cancel", "cancelled", "reject", "no"):
-            return "abort"
-        return "proceed"  # default proceed only on explicit resume; caller validates
-    if val in ("reject", "cancel", "cancelled", "deny", "no", "false"):
+    if val in _APPROVE_TOKENS:
+        return "approve"
+    if _is_reject(val):
         return "reject"
-    return "approve"
+    return "reject"  # safe default; never silently approve
+
+
+_PROCEED_TOKENS = frozenset(
+    {
+        "proceed",
+        "proceed-with-warnings",
+        "proceed_with_pre_existing",
+        "continue",
+        "accept",
+        "yes",
+        "true",
+        "1",
+        "ok",
+    }
+)
+_PRE_EXISTING_ABORT = ("abort", "cancel", "cancelled", "reject", "deny", "no", "false")
 
 
 def _norm_pre_existing(resume: Any) -> tuple[str, bool]:
+    """Pre-existing modal. **Safe default = abort** (never silently proceed).
+
+    Requires explicit `proceed`; unknown/empty/missing/garbage -> abort.
+    `attest` (user attests flagged gaps) is recorded; does not change proceed/abort.
+    """
     attest = False
+    if isinstance(resume, bool):
+        return ("proceed" if resume else "abort"), False
     if isinstance(resume, dict):
         attest = bool(resume.get("attest") or resume.get("attested"))
-        raw = (
-            str(
-                resume.get("decision")
-                or resume.get("action")
-                or resume.get("answer")
-                or ""
-            )
-            .strip()
-            .lower()
-        )
+        if resume.get("proceed") is not None:
+            return ("proceed" if _truthy(resume.get("proceed")) else "abort"), attest
+        if resume.get("decision") is not None:
+            raw = str(resume.get("decision")).strip().lower()
+        elif resume.get("action") is not None:
+            raw = str(resume.get("action")).strip().lower()
+        elif resume.get("answer") is not None:
+            raw = str(resume.get("answer")).strip().lower()
+        else:
+            raw = ""
     else:
-        raw = str(resume).strip().lower()
-    if raw in ("abort", "cancel", "cancelled", "reject", "no", "false"):
+        raw = str(resume).strip().lower() if resume is not None else ""
+    if raw in _PROCEED_TOKENS:
+        return "proceed", attest
+    if raw in _PRE_EXISTING_ABORT or raw.startswith(("cancel", "abort", "reject")):
         return "abort", attest
-    return "proceed", attest
+    return "abort", attest  # safe default; never silently proceed
 
 
 @dataclass
@@ -165,11 +236,13 @@ class GraphDeps:
     validate_fn: Any
     create_worktree_fn: Any
     emit_fn: Any
-    commit_fn: Any
     upgrade_fn: Any | None
     checks: list[CheckKind] | None
-    settings: Any
-    store: Any | None
+    retry_budget: int = 2
+    c_strict: bool = False
+    add_tests: bool = False
+    settings: Any = None
+    store: Any | None = None
     evidence_at_bound: str = "proceed-with-flagged-gaps"
 
 
@@ -222,13 +295,32 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             "pre_existing": [_dump(f) for f in base.pre_existing],
             "original_tests_hash": base.original_tests_hash,
         }
-        checks = (
-            list(deps.checks) if deps.checks is not None else list(_discover(wt_path))
-        )
         pre = [_dump(f) for f in base.pre_existing]
+        # checks discovery: never silently swallowed; not silently green
+        discovery_failed = False
+        if deps.checks is not None:
+            checks = list(deps.checks)
+        else:
+            try:
+                checks = list(_discover(wt_path))
+            except Exception as exc:  # noqa: BLE001 - surfaced, not silently green
+                checks = []
+                discovery_failed = True
+                discovery_error = str(exc)
         # propagate discovered available checks into toggles (never silently off)
         toggles = _toggles_of(state)
         toggles.available_checks = [CheckKind(c) for c in checks]
+        toggles.c_strict = bool(toggles.c_strict) or bool(deps.c_strict)
+        toggles.add_tests = bool(toggles.add_tests) or bool(deps.add_tests)
+        base_warnings = _warnings_of(state)
+        if discovery_failed:
+            base_warnings = base_warnings + [
+                WarningLabel(
+                    kind="check-discovery-failed",
+                    message=locals().get("discovery_error") or "check discovery failed",
+                    details={},
+                )
+            ]
         update = {
             "current_node": "baseline",
             "baseline": serial,
@@ -236,10 +328,15 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             "checks_present": [c.value for c in checks],
             "original_tests_hash": base.original_tests_hash,
             "toggles": toggles.model_dump(mode="json"),
+            "warnings": [_dump(w) for w in base_warnings],
             "events": _event(
                 state,
                 "baseline",
-                {"pre_existing": len(pre), "checks": [c.value for c in checks]},
+                {
+                    "pre_existing": len(pre),
+                    "checks": [c.value for c in checks],
+                    "discovery_failed": discovery_failed,
+                },
             ),
         }
         run_id = get(state, "run_id", "")
@@ -325,6 +422,8 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         for u in unresolved:
             if u not in gaps:
                 gaps.append(u)
+        _unresolved_list = list(unresolved)
+        _unresolved_list = list(unresolved)
         if sufficient and not gaps:
             update = {
                 "current_node": "sufficient_evidence",
@@ -498,15 +597,33 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
                 }
                 await _persist(state, "migration", update, get(state, "run_id", ""))
                 return update
-        out = deps.apply_fn(plan, wt, feedback)
-        new_applied = applied_before + list(out.applied_changes)
+        try:
+            out = deps.apply_fn(plan, wt, feedback)
+        except Exception as exc:  # noqa: BLE001 - C3: surfaced as migration-caused, not propagated silently
+            out = MigrationEngineerOutput(
+                applied_changes=[],
+                commits=[],
+                tests_added=[],
+                notes=f"apply_fn failed: {exc}",
+                warnings=[
+                    WarningLabel(kind="apply-failed", message=str(exc), details={})
+                ],
+            )
+            new_applied = applied_before
+            apply_failed = True
+        else:
+            new_applied = applied_before + list(out.applied_changes)
+            apply_failed = False
         attempt_n = get(state, "attempts", 0) + 1
+        warnings = _warnings_of(state) + list(out.warnings)  # I4: never dropped
         update = {
             "current_node": "migration",
             "applied_changes": [_dump(a) for a in new_applied],
             "attempts": attempt_n,
             "migration_outputs": list(get(state, "migration_outputs", []) or [])
             + [_dump(out)],
+            "warnings": [_dump(w) for w in warnings],
+            "retry_budget": deps.retry_budget,
             "events": _event(
                 state,
                 "migration",
@@ -514,6 +631,7 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
                     "attempt": attempt_n,
                     "commits": out.commits,
                     "retry_feedback": bool(feedback),
+                    "apply_failed": apply_failed,
                 },
             ),
         }
@@ -532,13 +650,22 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         mig_outputs = list(get(state, "migration_outputs", []) or [])
         uv_failed = bool(
             mig_outputs
-            and any(
-                "uv upgrade_package failed" in (m.get("notes") or "")
-                for m in mig_outputs
-                if isinstance(m, dict)
+            and isinstance(mig_outputs[-1], dict)
+            and "uv upgrade_package failed" in (mig_outputs[-1].get("notes") or "")
+        )
+        apply_failed = bool(
+            mig_outputs
+            and isinstance(mig_outputs[-1], dict)
+            and (
+                "apply_fn failed" in (mig_outputs[-1].get("notes") or "")
+                or any(
+                    w.get("kind") == "apply-failed"
+                    for w in (mig_outputs[-1].get("warnings") or [])
+                    if isinstance(w, dict)
+                )
             )
         )
-        if uv_failed:
+        if uv_failed or apply_failed:
             out = VerificationOutput(
                 per_check_results=[],
                 passed=False,
@@ -698,7 +825,7 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             if get(state, "verification")
             else None
         )
-        retry = _build_retry_result(state, v)
+        retry = _build_retry_result(state, v, retry_budget=deps.retry_budget)
         nmr = (
             bool(get(state, "needs_manual_review", False))
             or retry.status == RunStatus.NEEDS_MANUAL_REVIEW
@@ -737,6 +864,9 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             RunStatus.NEEDS_MANUAL_REVIEW if nmr else RunStatus.SUCCESS,
         )
         status = RunStatus(status.value if isinstance(status, RunStatus) else status)
+        # C1: needs-manual-review can NEVER be downgraded to success/success-with-warnings
+        if nmr and status in (RunStatus.SUCCESS, RunStatus.SUCCESS_WITH_WARNINGS):
+            status = RunStatus.NEEDS_MANUAL_REVIEW
         update = {
             "current_node": "report",
             "status": status,
@@ -821,10 +951,7 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
 def _discover(wt_path: str) -> list[CheckKind]:
     from app.checks import discover_checks
 
-    try:
-        return list(discover_checks(wt_path))
-    except Exception:  # noqa: BLE001 - discovery best-effort; never silently green
-        return []
+    return list(discover_checks(wt_path))
 
 
 def _unresolved(state: Any) -> list[str]:
@@ -913,7 +1040,9 @@ def _result_field(result: Any, key: str, default: Any) -> Any:
     return getattr(result, key, default)
 
 
-def _build_retry_result(state: Any, v: VerificationOutput | None) -> RetryResult:
+def _build_retry_result(
+    state: Any, v: VerificationOutput | None, retry_budget: int = 2
+) -> RetryResult:
     log = [_attempt_from_dump(e) for e in (get(state, "retry_attempts_log", []) or [])]
     log = [a for a in log if a is not None]
     best = _attempt_from_dump(get(state, "best_attempt", None))
@@ -931,7 +1060,9 @@ def _build_retry_result(state: Any, v: VerificationOutput | None) -> RetryResult
         attempts_log=log,
         attempts_used=get(state, "retry_attempts_used", 0),
         recommended_manual_fixes=fixes,
-        retry_budget=get(state, "retry_budget", 2),
+        retry_budget=retry_budget
+        if retry_budget is not None
+        else get(state, "retry_budget", 2),
     )
 
 
