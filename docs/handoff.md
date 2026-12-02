@@ -2,8 +2,8 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD:** `9d31e68` docs Task 16 complete; last code commit `97b8a58` (Task 16 round-1 ledger; `3e24db9` review-round-1 fixes; `c30eb43` `app.llm` BYOK; base `c2e46eb`); clean tree
-**Status:** Tasks 1–16 complete (**399 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; offline verified). `app.artifacts`/`app.db.store` ruff-format applied.
+**HEAD:** Task 17 commit `f5a0520`; prior `321d141`/`9d31e68`; clean tree (Task-17 docs edits uncommitted)
+**Status:** Tasks 1–17 complete (**414 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
 ### Task 16 review round 1 — fixes (review clean)
@@ -25,6 +25,20 @@
 
 ---
 
+
+---
+
+## Task 17: Supervisor LangGraph + checkpoint + bounded loops + parallel — COMPLETE (commit `f5a0520`)
+- `backend/app/graph/`: `graph.py` (`build_graph(...)->CompiledGraph`), `state.py` (`GraphState(RunState)` subclass + graph-only channels; **locked contracts NOT modified**; JSON-serializable; no model/key), `nodes.py`, `planning.py`, `_util.py`, vendor-free `__init__`; test `backend/tests/graph/test_graph.py` (**15 TDD tests**). **414 passed**; `ruff check`+`format` clean; frontend build passes.
+- **Order (spec §3)**: `validate`→`baseline`→`supervisor`→**parallel** `research`∥`repo_analysis`→`impact`→`sufficient_evidence`→[`request_more_evidence`→`supervisor`]→`generate_migration_plan`→`pre_existing`(separate modal; skipped when none)→**GATE1**→`migration`→`verification`→tests?→[`analyze_failures`→`migration`]→[`needs_manual_review`→`report`]→**GATE2**→`report`→END; `cancelled`→END. **Vendor-free**; per-request LLM at `config["configurable"]["llm"]` (Task16), never in state/persisted; no key.
+- **Sufficient Evidence?** N=2 `evidence_loop_budget`; `request_more_evidence`→`supervisor`; `research|rescan|re-analyze|clarify`; gaps flagged; unresolved→gap; user can attest; never silently `sufficient`; bound `evidence_at_bound` `proceed-with-flagged-gaps`(default+`evidence-bound-reached` warning; `sufficient=False`)|`needs-manual-review`.
+- **Retry (Task14)**: reuse `app.retry.migration_caused_count`/`score`/`build_feedback`/`RetryAttempt`/`RetryResult`; per-stage N=2 `retry_budget`; only `migration_caused` consumes; `mc==0` no-retry+not-success; flaky re-run once (Task13); no per-retry gate; incremental; per-attempt commits (Task12); keep best-verified; exhausted→`needs-manual-review` never `success`; `analyze_failures`(=Verification Engineer)→feedback→migration; `recommended_manual_fixes`. **Ruling:** explicit LangGraph retry edges reuse Task-14 primitives instead of nesting `RetryController.run` (separate migration+verification agent nodes); identical bounded semantics; Task14 unmodified.
+- **Gates**: `interrupt`+`Command(resume=...)`; `gate1`(pre-migration)/`gate2`(post-patch after verification) + **separate pre-existing modal**(`abort`→cancelled/`proceed`→continue+`proceed_with_pre_existing`); decision normalization (`approve`/`reject`,`approve:false`→reject,`abort`→cancelled); reject→`cancelled`; two gates only; no per-retry.
+- **Checkpointing**: LangGraph checkpointer default `MemorySaver` (injectable) + `interrupt` resume; **Task3 `RunStore.save_checkpoint` per-node** when `store` passed; **no `langgraph-checkpoint-sqlite`** (not installed; no new dep); `app.db` unchanged. **cancelled** no artifacts. **report**→Task15 `app.artifacts_out.emit_artifacts`→`success`/`success-with-warnings`/`needs-manual-review`; `proceed_with_pre_existing`→`success-with-warnings`; `c_strict`; persistent `WarningLabel`; `git format-patch`+`.patch`; evidence.json+migration-report.md; originals byte-identical; also on needs-manual-review.
+- **Generate Migration Plan**: honest mechanical default `app.graph.planning.generate_migration_plan`→empty-`changes` `MigrationPlan` (no fabricated before→after; no LLM-memory-as-evidence); concrete edits injected `plan_fn`. **Migration Engineer**: `app.migration.apply`(Task12)+optional `upgrade_fn`(`app.uv.upgrade_package` Task5; default None; committed `uv.lock`); uv-bump failure→migration-caused (never silently green). **Verification** `app.verification.verify`(Task13). **Baseline** `app.checks.capture_baseline`. **Worktree** `app.gitwork.validate_repo`+`create_worktree`. All collaborators injectable; real Task4/5/7/8/9/10/11/12/13/15 defaults. 
+- **`app.llm`(Task16)** consumed, not modified; nothing persisted secret; no vendor. `app.retry`/`app.migration`/`app.verification`/`app.artifacts_out`/`app.gitwork`/`app.uv`/`app.checks`/`app.research`/`app.analysis`/`app.impact`/`app.contracts` untouched; **no contracts added**; `app.graph` vendor-free `__init__` extended. 
+**Ruling (Task 17):** see `docs/plan.md`. **Cost if wrong:** explicit-edge retry duplicates Task-14 loop rather than `RetryController.run`; `MemorySaver` not durable cross-process without `RunStore`; no-LLM default planner empty changes; real-uv migration path deferred to Task 23 e2e; pre-existing modal ordering before GATE1 (spec-consistent); `evidence_at_bound` default `proceed-with-flagged-gaps`. 
+**Task 17: complete (commits 321d141..f5a0520, review clean)**
 
 **Last completed task: Task 12 — Migration Engineer (apply + per-attempt commit + add-tests + byte-identical originals)** (commits `55f7edf` + fix `9ecd0d1`, base `b7f8bd4`)
 - `backend/app/migration/*`: `engineer.py`, `models.py`, `errors.py`, `__init__.py`; test `backend/tests/migration/test_migration_engineer.py` — **32 TDD tests** (+fix-round); subagent-driven TDD, reviewed (spec ✅ + quality approved after 1 fix round; deferred minors listed below)
@@ -156,8 +170,8 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **342 passed**
-4. Task 16 complete; next per `docs/plan.md`: **Task 17 — Supervisor LangGraph + checkpoint + bounded loops + parallel**; TDD; commit
+3. `cd backend && uv run pytest -q` → expect **414 passed**
+4. Task 17 complete; next per `docs/plan.md`: **Task 18 — Gate mechanics + persisted approvals + pre-existing modal + cancel + resume**; TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
 
