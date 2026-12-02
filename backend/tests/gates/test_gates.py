@@ -369,7 +369,7 @@ def test_normalize_pre_existing_safe_default_abort():
     assert normalize_pre_existing("garbage")[0] == "abort"
     assert normalize_pre_existing("")[0] == "abort"
     assert normalize_pre_existing("proceed")[0] == "proceed"
-    assert normalize_pre_existing("approve")[0] == "proceed"
+    assert normalize_pre_existing("approve")[0] == "abort"  # C2: explicit proceed only
     assert normalize_pre_existing({"decision": "abort"})[0] == "abort"
     assert normalize_pre_existing({"decision": "proceed"})[0] == "proceed"
     assert normalize_pre_existing("reject")[0] == "abort"
@@ -504,3 +504,53 @@ async def test_pre_existing_modal_proceed_continues(tmp_path):
         )
     assert result["status"].value in ("success-with-warnings", "success")
     assert result.get("proceed_with_pre_existing") is True
+
+
+# =============================================================================
+# Final-review fix pass: C2 (approve not proceed for pre-existing)
+# =============================================================================
+def test_c2_pre_existing_requires_explicit_proceed_not_approve():
+    assert normalize_pre_existing("approve")[0] == "abort"
+    assert normalize_pre_existing({"decision": "approve"})[0] == "abort"
+    assert normalize_pre_existing("approved")[0] == "abort"
+    assert normalize_pre_existing({"approved": True})[0] == "abort"
+    assert normalize_pre_existing("proceed")[0] == "proceed"
+    assert normalize_pre_existing({"decision": "proceed"})[0] == "proceed"
+    assert normalize_pre_existing({"proceed": True})[0] == "proceed"
+    assert normalize_pre_existing("garbage")[0] == "abort"
+
+
+def test_m1_gate_outcome_safe_default_cancelled():
+    from app.gates import gate_outcome
+
+    assert gate_outcome("") == "cancelled"
+    assert gate_outcome("garbage") == "cancelled"
+
+
+# =============================================================================
+# Final-review fix pass: I1 (Approval.user/notes persisted)
+# =============================================================================
+@pytest.mark.asyncio
+async def test_gate_approval_persists_user_and_notes(tmp_path):
+    repo = make_repo(tmp_path)
+    store = RecordingStore()
+    g = build_graph(**_common_deps(store=store))
+    thread = "g18-usernotes"
+    result = await g.ainvoke(_initial(repo), config=_cfg(thread))
+    assert result.get("__interrupt__")
+    result = await g.ainvoke(
+        Command(
+            resume={
+                "decision": "approve",
+                "user": "tester",
+                "notes": "hello world",
+            }
+        ),
+        config=_cfg(thread),
+    )
+    # find persisted gate1 approval
+    g1 = [a for a in store.approvals if a["gate"] == GATE1]
+    assert g1, store.approvals
+    assert g1[0]["decision"] == "approve"
+    assert g1[0]["user"] == "tester"
+    assert g1[0]["notes"] == "hello world"

@@ -74,6 +74,7 @@ def create_api_app(
     app.state.interrupts = {}  # run_id -> current interrupt payload
     app.state.retry_budget = {}  # run_id -> int
     app.state.event_bus = {}  # run_id -> list[asyncio.Queue]
+    app.state.resume_locks = {}  # run_id -> asyncio.Lock (I2: one resume at a time)
 
     @app.on_event("startup")
     async def _startup() -> None:
@@ -365,51 +366,118 @@ def create_api_app(
             raise HTTPException(
                 status_code=422, detail=f"gate {gate!r}; two gates only (gate1,gate2)"
             )
-        decision = normalize_decision(req.decision, kind=gate)
-        approval = Approval(
-            gate=gate,
-            decision=decision,
-            user=req.user or "local",
-            notes=req.notes or "",
-        )
-        # app.graph persists the Approval; here we only emit the resume event
-        await store.append_event(
-            run_id, "gate.resumed", {"gate": gate, "decision": decision}
-        )
-        resume = {"decision": decision, "user": req.user, "notes": req.notes}
-        # reject -> cancelled
-        task = asyncio.create_task(_drive(app, run_id, resume=resume, gate=gate))
-        app.state.tasks[run_id] = task
-        return {
-            "run_id": run_id,
-            "gate": gate,
-            "decision": decision,
-            "approval": approval.model_dump(mode="json"),
-        }
+        lock = app.state.resume_locks.setdefault(run_id, asyncio.Lock())
+        async with lock:
+            # C1: must match the currently-pending interrupt; no wrong-gate /
+            # cross-endpoint advance; pre-existing is NOT resumable here.
+            pending = app.state.interrupts.get(run_id)
+            pending_gate = pending.get("gate") if isinstance(pending, dict) else None
+            if pending_gate is None:
+                raise HTTPException(
+                    status_code=409, detail="no pending gate to approve"
+                )
+            if pending_gate == PRE_EXISTING_GATE:
+                raise HTTPException(
+                    status_code=422,
+                    detail="pre-existing modal requires /runs/{id}/pre-existing",
+                )
+            if gate != pending_gate:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"gate {gate!r} != pending {pending_gate!r}",
+                )
+            decision = normalize_decision(req.decision, kind=gate)
+            from app.gates import approve as _approve
+            from app.gates import reject as _reject
+
+            # I1: persisted Approval.user/notes; return persisted record.
+            if decision == "approve":
+                approval = await _approve(
+                    run_id,
+                    gate,
+                    store=store,
+                    user=req.user or "local",
+                    notes=req.notes or "",
+                )
+            else:
+                approval = await _reject(
+                    run_id,
+                    gate,
+                    store=store,
+                    user=req.user or "local",
+                    notes=req.notes or "",
+                )
+            # consume the pending interrupt once (I2: no duplicate resume)
+            app.state.interrupts.pop(run_id, None)
+            await store.append_event(
+                run_id,
+                "gate.resumed",
+                {
+                    "gate": gate,
+                    "decision": decision,
+                    "user": approval.user,
+                    "notes": approval.notes,
+                },
+            )
+            resume = {
+                "decision": decision,
+                "user": approval.user,
+                "notes": approval.notes,
+            }
+            task = asyncio.create_task(_drive(app, run_id, resume=resume, gate=gate))
+            app.state.tasks[run_id] = task
+            return {
+                "run_id": run_id,
+                "gate": gate,
+                "decision": decision,
+                "approval": approval.model_dump(mode="json"),
+            }
 
     @app.post("/runs/{run_id}/pre-existing")
     async def post_pre_existing(run_id: str, req: PreExistingRequest) -> dict[str, Any]:
         await _get(store, run_id)
-        decision, attest = normalize_pre_existing(
-            {"decision": req.decision, "attest": req.attest}
-        )
-        approval = Approval(
-            gate=PRE_EXISTING_GATE,
-            decision=decision,
-            user=req.user or "local",
-            notes=req.notes or "",
-        )
-        await store.append_event(run_id, "pre-existing.resumed", {"decision": decision})
-        resume = {"decision": decision, "attest": attest}
-        task = asyncio.create_task(
-            _drive(app, run_id, resume=resume, gate=PRE_EXISTING_GATE)
-        )
-        app.state.tasks[run_id] = task
-        return {
-            "run_id": run_id,
-            "decision": decision,
-            "approval": approval.model_dump(mode="json"),
-        }
+        lock = app.state.resume_locks.setdefault(run_id, asyncio.Lock())
+        async with lock:
+            pending = app.state.interrupts.get(run_id)
+            pending_gate = pending.get("gate") if isinstance(pending, dict) else None
+            if pending_gate is None:
+                raise HTTPException(status_code=409, detail="no pending pre-existing")
+            if pending_gate != PRE_EXISTING_GATE:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"no pending pre-existing modal; pending={pending_gate!r}",
+                )
+            # C2: pre-existing requires explicit proceed; reject approve/approved
+            raw_decision = req.decision
+            decision, attest = normalize_pre_existing(
+                {"decision": raw_decision, "attest": req.attest}
+            )
+            approval = Approval(
+                gate=PRE_EXISTING_GATE,
+                decision=decision,
+                user=req.user or "local",
+                timestamp=_now(),
+                notes=req.notes or "",
+            )
+            app.state.interrupts.pop(run_id, None)
+            await store.append_event(
+                run_id, "pre-existing.resumed", {"decision": decision}
+            )
+            resume = {
+                "decision": decision,
+                "attest": attest,
+                "user": approval.user,
+                "notes": approval.notes,
+            }
+            task = asyncio.create_task(
+                _drive(app, run_id, resume=resume, gate=PRE_EXISTING_GATE)
+            )
+            app.state.tasks[run_id] = task
+            return {
+                "run_id": run_id,
+                "decision": decision,
+                "approval": approval.model_dump(mode="json"),
+            }
 
     @app.post("/runs/{run_id}/cancel")
     async def cancel_run(
@@ -626,9 +694,12 @@ async def _drive(
         # cancellation handled by cancel endpoint; don't silently mark success
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced, never silent
-        await store.update_status(run_id, RunStatus.ERROR, str(exc), release_lock=True)
-        await store.append_event(run_id, "run.error", {"error": str(exc)})
-        _publish(app, run_id, "run.error", {"error": str(exc)})
+        from app.llm.scrub import scrub_secrets
+
+        msg = scrub_secrets(str(exc))  # M7/I2: no secrets/SQL leak in run.error
+        await store.update_status(run_id, RunStatus.ERROR, msg, release_lock=True)
+        await store.append_event(run_id, "run.error", {"error": msg})
+        _publish(app, run_id, "run.error", {"error": msg})
     finally:
         app.state.tasks.pop(run_id, None)
 

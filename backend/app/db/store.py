@@ -256,7 +256,7 @@ class RunStore:
         """Upsert a JSON-serialisable checkpoint (LangGraph state, resume)."""
         await self.init()
         value_json = json.dumps(value)
-        async with self._sessions() as session:
+        async with self._op_lock, self._sessions() as session:
             await _require_run(session, run_id)
             row = await session.scalar(
                 select(CheckpointRow).where(

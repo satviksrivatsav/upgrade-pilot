@@ -25,8 +25,6 @@ _PROCEED_TOKENS = frozenset(
         "proceed_with_pre_existing",
         "continue",
         "accept",
-        "approve",
-        "approved",
         "yes",
         "true",
         "1",
@@ -141,7 +139,9 @@ def gate_outcome(decision: str) -> str:
         return "cancelled"
     if d == "proceed":
         return "continue"
-    return d or "cancelled"  # safe default; never silently approve
+    if d == "approve":
+        return "approve"
+    return "cancelled"  # safe default; never silently approve
 
 
 def pre_existing_payload(

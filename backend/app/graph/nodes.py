@@ -131,6 +131,13 @@ def _norm_decision(resume: Any, *, kind: str) -> str:
     return normalize_decision(resume, kind=kind)
 
 
+def _resume_field(resume: Any, key: str, default: str) -> str:
+    if isinstance(resume, dict):
+        v = resume.get(key)
+        return str(v) if v is not None else default
+    return default
+
+
 def _norm_pre_existing(resume: Any) -> tuple[str, bool]:
     """Pre-existing modal (Task 18 `app.gates`). **Safe default = abort**."""
     return normalize_pre_existing(resume)
@@ -430,7 +437,12 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         await record_approval(
             deps.store,
             run_id,
-            Approval(gate=PRE_EXISTING_GATE, decision=decision, notes=""),
+            Approval(
+                gate=PRE_EXISTING_GATE,
+                decision=decision,
+                user=_resume_field(resume, "user", "local"),
+                notes=_resume_field(resume, "notes", ""),
+            ),
         )
         update = {
             "current_node": "pre_existing",
@@ -469,7 +481,14 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         decision = _norm_decision(resume, kind=GATE1)
         run_id = get(state, "run_id", "")
         await record_approval(
-            deps.store, run_id, Approval(gate=GATE1, decision=decision, notes="")
+            deps.store,
+            run_id,
+            Approval(
+                gate=GATE1,
+                decision=decision,
+                user=_resume_field(resume, "user", "local"),
+                notes=_resume_field(resume, "notes", ""),
+            ),
         )
         update = {
             "current_node": "gate1",
@@ -728,7 +747,14 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         decision = _norm_decision(resume, kind=GATE2)
         run_id = get(state, "run_id", "")
         await record_approval(
-            deps.store, run_id, Approval(gate=GATE2, decision=decision, notes="")
+            deps.store,
+            run_id,
+            Approval(
+                gate=GATE2,
+                decision=decision,
+                user=_resume_field(resume, "user", "local"),
+                notes=_resume_field(resume, "notes", ""),
+            ),
         )
         update = {
             "current_node": "gate2",
