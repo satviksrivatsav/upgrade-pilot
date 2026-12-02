@@ -4,12 +4,15 @@ from app.config import Settings
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    app = FastAPI(
-        title="Upgrade Pilot v1.0.0",
-        description="A simple API for the Upgrade Pilot",
-        version="1.0.0",
-    )
-    app.state.settings = settings if settings is not None else Settings()
+    """Create the UpgradePilot FastAPI app: `/health` + `app.api` (Task 19)."""
+    from app.api import create_api_app
+
+    settings = settings if settings is not None else Settings()
+    app = create_api_app(settings=settings)
+    app.title = "Upgrade Pilot v1.0.0"
+    app.description = "A simple API for the Upgrade Pilot"
+    app.version = "1.0.0"
+    app.state.settings = settings
 
     @app.get("/health")
     async def health_check() -> dict[str, str]:

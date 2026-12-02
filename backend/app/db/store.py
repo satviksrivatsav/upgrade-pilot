@@ -120,6 +120,7 @@ class RunStore:
         self._engine = _make_engine(self.database_url)
         self._sessions = async_sessionmaker(self._engine, expire_on_commit=False)
         self._init_lock = asyncio.Lock()
+        self._op_lock = asyncio.Lock()  # serialize writes on shared in-memory conn
         self._initialized = False
 
     async def __aenter__(self) -> Self:
@@ -214,7 +215,7 @@ class RunStore:
     async def append_event(self, run_id: str, kind: str, payload: Any) -> RunEvent:
         await self.init()
         payload_json = json.dumps(payload)
-        async with self._sessions() as session:
+        async with self._op_lock, self._sessions() as session:
             await _require_run(session, run_id)
             row = EventRow(
                 run_id=run_id,
@@ -235,7 +236,7 @@ class RunStore:
         if since is not None:
             statement = statement.where(EventRow.id > since)
         statement = statement.order_by(EventRow.id.asc())
-        async with self._sessions() as session:
+        async with self._op_lock, self._sessions() as session:
             rows = (await session.scalars(statement)).all()
             return [self._event(row) for row in rows]
 
@@ -309,7 +310,7 @@ class RunStore:
         if not data.get("timestamp"):
             data["timestamp"] = _now()
         validated = Approval.model_validate(data)
-        async with self._sessions() as session:
+        async with self._op_lock, self._sessions() as session:
             await _require_run(session, run_id)
             row = ApprovalRow(
                 run_id=run_id,
