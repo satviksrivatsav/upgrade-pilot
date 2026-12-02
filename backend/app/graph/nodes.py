@@ -27,6 +27,23 @@ from app.contracts import (
     VerificationOutput,
     WarningLabel,
 )
+from app.gates import (
+    GATE1 as _GATE1,
+)
+from app.gates import (
+    GATE2 as _GATE2,
+)
+from app.gates import (
+    PRE_EXISTING_GATE as _PRE_EXISTING_GATE,
+)
+from app.gates import (
+    Approval,
+    normalize_decision,
+    normalize_pre_existing,
+    pre_existing_payload,
+    record_approval,
+    request_gate,
+)
 from app.graph._util import get, worktree_from_state
 from app.migration import MigrationPlan
 from app.retry import (
@@ -40,9 +57,9 @@ from app.retry import (
 # Supervisor "Request More Evidence" request types (spec §3).
 REQUEST_TYPES = ("research", "rescan", "re-analyze", "clarify")
 
-GATE1 = "gate1"
-GATE2 = "gate2"
-PRE_EXISTING_GATE = "pre_existing"
+GATE1 = _GATE1
+GATE2 = _GATE2
+PRE_EXISTING_GATE = _PRE_EXISTING_GATE
 
 
 # --- serialization helpers ---------------------------------------------------
@@ -105,121 +122,18 @@ def _direction_of(state: Any) -> Direction:
     return Direction(d.value if isinstance(d, Direction) else d)
 
 
-_APPROVE_TOKENS = frozenset(
-    {"approve", "approved", "accept", "accepted", "yes", "true", "1", "ok"}
-)
-_REJECT_PREFIXES = ("reject", "cancel", "deny", "no", "false", "abort")
-
-
-def _truthy(v: Any) -> bool:
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, str):
-        return v.strip().lower() in (
-            "1",
-            "true",
-            "yes",
-            "approve",
-            "approved",
-            "proceed",
-            "ok",
-        )
-    return bool(v)
-
-
-def _is_reject(val: str) -> bool:
-    return any(val.startswith(p) for p in _REJECT_PREFIXES) or val in {
-        "rejected",
-        "denied",
-    }
-
-
 def _norm_decision(resume: Any, *, kind: str) -> str:
-    """Normalize an interrupt resume value. **Safe default = reject** (never silently approve).
+    """Normalize a gate resume value. **Safe default = reject** (Task 18 `app.gates`).
 
-    Requires an explicit approval token; unknown/empty/missing/garbage -> reject.
-    ``approve: false`` (or ``approved: false``) always -> reject, even if a
-    ``decision`` says approve. Reject tokens match ``reject*``/``cancel*``/etc.
+    Requires explicit approval; unknown/empty/missing/garbage -> reject;
+    ``approve: false`` -> reject. For pre-existing use `_norm_pre_existing`.
     """
-    if kind == PRE_EXISTING_GATE:  # not used; pre-existing uses _norm_pre_existing
-        return _norm_pre_existing(resume)[0]
-    if isinstance(resume, bool):
-        return "approve" if resume else "reject"
-    if isinstance(resume, dict):
-        # explicit negative approval key wins
-        for key in ("approve", "approved", "accept", "accepted"):
-            if key in resume and not _truthy(resume.get(key)):
-                return "reject"
-        # explicit reject key
-        for rk in ("reject", "rejected", "cancel", "cancelled", "abort", "deny"):
-            if rk in resume and _truthy(resume.get(rk)):
-                return "reject"
-        if resume.get("decision") is not None:
-            raw = resume.get("decision")
-        elif resume.get("action") is not None:
-            raw = resume.get("action")
-        elif resume.get("answer") is not None:
-            raw = resume.get("answer")
-        elif "approve" in resume:
-            raw = "approve" if _truthy(resume.get("approve")) else "reject"
-        elif "approved" in resume:
-            raw = "approve" if _truthy(resume.get("approved")) else "reject"
-        else:
-            raw = ""
-    else:
-        raw = resume
-    val = str(raw).strip().lower() if raw is not None else ""
-    if val in _APPROVE_TOKENS:
-        return "approve"
-    if _is_reject(val):
-        return "reject"
-    return "reject"  # safe default; never silently approve
-
-
-_PROCEED_TOKENS = frozenset(
-    {
-        "proceed",
-        "proceed-with-warnings",
-        "proceed_with_pre_existing",
-        "continue",
-        "accept",
-        "yes",
-        "true",
-        "1",
-        "ok",
-    }
-)
-_PRE_EXISTING_ABORT = ("abort", "cancel", "cancelled", "reject", "deny", "no", "false")
+    return normalize_decision(resume, kind=kind)
 
 
 def _norm_pre_existing(resume: Any) -> tuple[str, bool]:
-    """Pre-existing modal. **Safe default = abort** (never silently proceed).
-
-    Requires explicit `proceed`; unknown/empty/missing/garbage -> abort.
-    `attest` (user attests flagged gaps) is recorded; does not change proceed/abort.
-    """
-    attest = False
-    if isinstance(resume, bool):
-        return ("proceed" if resume else "abort"), False
-    if isinstance(resume, dict):
-        attest = bool(resume.get("attest") or resume.get("attested"))
-        if resume.get("proceed") is not None:
-            return ("proceed" if _truthy(resume.get("proceed")) else "abort"), attest
-        if resume.get("decision") is not None:
-            raw = str(resume.get("decision")).strip().lower()
-        elif resume.get("action") is not None:
-            raw = str(resume.get("action")).strip().lower()
-        elif resume.get("answer") is not None:
-            raw = str(resume.get("answer")).strip().lower()
-        else:
-            raw = ""
-    else:
-        raw = str(resume).strip().lower() if resume is not None else ""
-    if raw in _PROCEED_TOKENS:
-        return "proceed", attest
-    if raw in _PRE_EXISTING_ABORT or raw.startswith(("cancel", "abort", "reject")):
-        return "abort", attest
-    return "abort", attest  # safe default; never silently proceed
+    """Pre-existing modal (Task 18 `app.gates`). **Safe default = abort**."""
+    return normalize_pre_existing(resume)
 
 
 @dataclass
@@ -506,18 +420,18 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
     # --- pre-existing-failures modal (separate from gates; Q11) --------------
     async def pre_existing(state: Any) -> dict:
         pre = list(get(state, "pre_existing", []) or [])
-        payload = {
-            "gate": PRE_EXISTING_GATE,
-            "kind": "pre-existing-failures",
-            "pre_existing": pre,
-            "count": len(pre),
-            "message": "pre-existing failures on clean baseline; abort->cancelled / proceed->continue",
-            "options": ["abort", "proceed"],
-            "persistent_warning": True,
-        }
-        resume = interrupt(payload)
+        req = request_gate(
+            get(state, "run_id", ""), PRE_EXISTING_GATE, pre_existing_payload(pre)
+        )
+        resume = interrupt(req.payload)
         decision, attest = _norm_pre_existing(resume)
         proceed = decision == "proceed"
+        run_id = get(state, "run_id", "")
+        await record_approval(
+            deps.store,
+            run_id,
+            Approval(gate=PRE_EXISTING_GATE, decision=decision, notes=""),
+        )
         update = {
             "current_node": "pre_existing",
             "pre_existing_modal_shown": True,
@@ -529,7 +443,7 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
                 state, "pre_existing", {"decision": decision, "count": len(pre)}
             ),
         }
-        await _persist(state, "pre_existing", update, get(state, "run_id", ""))
+        await _persist(state, "pre_existing", update, run_id)
         return update
 
     # --- GATE 1 --------------------------------------------------------------
@@ -550,15 +464,20 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             "message": "review pre-migration report; approve->migrate / reject->cancelled",
             "options": ["approve", "reject"],
         }
-        resume = interrupt(payload)
+        req = request_gate(get(state, "run_id", ""), GATE1, payload)
+        resume = interrupt(req.payload)
         decision = _norm_decision(resume, kind=GATE1)
+        run_id = get(state, "run_id", "")
+        await record_approval(
+            deps.store, run_id, Approval(gate=GATE1, decision=decision, notes="")
+        )
         update = {
             "current_node": "gate1",
             "gate1_decision": decision,
             "decision": decision,
             "events": _event(state, "gate1", {"decision": decision}),
         }
-        await _persist(state, "gate1", update, get(state, "run_id", ""))
+        await _persist(state, "gate1", update, run_id)
         return update
 
     # --- Migration Engineer --------------------------------------------------
@@ -804,15 +723,20 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             "message": "verification passed; approve->final report / reject->cancelled",
             "options": ["approve", "reject"],
         }
-        resume = interrupt(payload)
+        req = request_gate(get(state, "run_id", ""), GATE2, payload)
+        resume = interrupt(req.payload)
         decision = _norm_decision(resume, kind=GATE2)
+        run_id = get(state, "run_id", "")
+        await record_approval(
+            deps.store, run_id, Approval(gate=GATE2, decision=decision, notes="")
+        )
         update = {
             "current_node": "gate2",
             "gate2_decision": decision,
             "decision": decision,
             "events": _event(state, "gate2", {"decision": decision}),
         }
-        await _persist(state, "gate2", update, get(state, "run_id", ""))
+        await _persist(state, "gate2", update, run_id)
         return update
 
     # --- report + reviewable patch ------------------------------------------
