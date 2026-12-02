@@ -2,7 +2,7 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD:** Task 17 commit `f5a0520`; prior `321d141`/`9d31e68`; clean tree (Task-17 docs edits uncommitted)
+**HEAD:** Task 17 `f5a0520` + docs `dae7437`; clean tree
 **Status:** Tasks 1–17 complete (**414 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
