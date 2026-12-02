@@ -2,8 +2,8 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
-**HEAD:** Task 19 `294dad7` + Task 18 `ae96f6a` + Task 17 fix `94e0876`; clean tree
-**Status:** Tasks 1–19 complete (**452 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
+**HEAD:** Task 19 `294dad7` + Task 18 `ae96f6a` + final-review fix pass `caca22a`; clean tree
+**Status:** Tasks 1–19 complete + final-review fix pass (**459 passed**; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
 ### Task 16 review round 1 — fixes (review clean)
@@ -175,7 +175,7 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **452 passed**
+3. `cd backend && uv run pytest -q` → expect **459 passed**
 4. Tasks 17–19 complete; next per `docs/plan.md`: **Task 20 — Frontend repo picker + library + version selection + confirmation modal**; TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
@@ -183,3 +183,4 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 **Task 16: complete (commits c2e46eb..97b8a58, review clean)**
 **Task 18: complete (commits 4a53ef1..ae96f6a, review clean)**
 **Task 19: complete (commits 294dad7..294dad7, review clean)**
+**Final review fix pass: C1/C2/I1/I2 + M1/M7 fixed (commits 2846316..caca22a); 459 passed; ruff clean**
