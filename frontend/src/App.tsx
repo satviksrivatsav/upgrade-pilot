@@ -35,6 +35,7 @@ function App() {
   const [manualTarget, setManualTarget] = useState('')
 
   const [availableChecks, setAvailableChecks] = useState<CheckKind[] | null>(null)
+  const [checksWarning, setChecksWarning] = useState<string | null>(null)
   const [checks, setChecks] = useState<Record<CheckKind, boolean>>({ ...DEFAULT_CHECKS })
   const [addTests, setAddTests] = useState(false)
 
@@ -45,23 +46,34 @@ function App() {
 
   const onInspect = useCallback(async () => {
     setError(null)
+    setChecksWarning(null)
     setBusy(true)
     try {
       const info = await inspectRepo(repoPath.trim())
       setRepoId(info.id)
       setRepoName(info.path)
-      const libs = info.libraries?.length ? info.libraries : await listLibraries(info.id)
+      // library dropdown from GET /repos/{id}/libraries (fall back to inspect list)
+      let libs = info.libraries ?? []
+      try {
+        libs = await listLibraries(info.id)
+      } catch (e) {
+        // no silent anything: surface, keep inspect-provided list
+        setChecksWarning(`library listing failed: ${e instanceof Error ? e.message : String(e)}`)
+      }
       setLibraries(libs)
       setDep('')
       setCurrent(null)
       setVersions([])
       setTargetChoice('')
       setManualTarget('')
-      // conditional check toggles: only for tools detected in this repo
+      // reset + rediscover conditional checks (no silent anything)
+      setAvailableChecks(null)
       try {
         setAvailableChecks(await listAvailableChecks(info.id))
-      } catch {
-        setAvailableChecks(null)
+      } catch (e) {
+        // do NOT silently show all toggles; hide + surface
+        setAvailableChecks([])
+        setChecksWarning(`check discovery failed: ${e instanceof Error ? e.message : String(e)}`)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -247,6 +259,11 @@ function App() {
                 </>
               )}
 
+              {checksWarning && (
+                <p className="error" role="alert">
+                  {checksWarning}
+                </p>
+              )}
               <fieldset className="toggles">
                 <legend>Checks</legend>
                 <label>

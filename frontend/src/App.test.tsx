@@ -107,7 +107,11 @@ describe('App repo picker + version selection', () => {
   })
 
   it('renders add-tests toggle and conditional check toggles', async () => {
-    mockFetch(baseRoutes())
+    mockFetch(
+      baseRoutes([
+        { match: (u) => u.includes('/repos/repo1/checks'), json: { repo_id: 'repo1', available_checks: ['pytest', 'typecheck', 'static', 'lint', 'format'] } },
+      ]),
+    )
     render(<App />)
     await inspectRepo()
     await selectLibrary('pydantic')

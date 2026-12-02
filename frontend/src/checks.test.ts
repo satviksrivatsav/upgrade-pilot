@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_CHECKS, conditionalChecks } from './checks'
+import { conditionalChecks } from './checks'
 
 describe('conditionalChecks', () => {
-  it('shows all known checks when discovery data is absent', () => {
-    expect(conditionalChecks(undefined)).toEqual(ALL_CHECKS)
-    expect(conditionalChecks(null)).toEqual(ALL_CHECKS)
+  it('shows no checks when discovery data is absent', () => {
+    expect(conditionalChecks(undefined)).toEqual([])
+    expect(conditionalChecks(null)).toEqual([])
   })
 
   it('shows only checks present in the repo', () => {

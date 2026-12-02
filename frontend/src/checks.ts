@@ -15,6 +15,7 @@ export interface CheckToggles {
 }
 
 export function conditionalChecks(available?: readonly string[] | null): CheckKind[] {
-  if (available == null) return [...ALL_CHECKS]
-  return ALL_CHECKS.filter((c) => available.includes(c))
+  // conditional toggles shown only for tools detected in the repo;
+  // when discovery is unknown/failed we show none (not silently show all).
+  return ALL_CHECKS.filter((c) => (available ?? []).includes(c))
 }
