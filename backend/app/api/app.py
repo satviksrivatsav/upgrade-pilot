@@ -107,6 +107,18 @@ def create_api_app(
         app.state.repos[repo_id] = rec
         return RepoInfoResponse(**rec)
 
+    @app.get("/repos/{repo_id}/checks")
+    async def repos_checks(repo_id: str) -> dict[str, object]:
+        rec = _repo(app, repo_id)
+        from app.checks import discover_checks
+
+        try:
+            present = discover_checks(rec["path"])
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        kinds = sorted({k.value for k in present})
+        return {"repo_id": repo_id, "available_checks": kinds}
+
     @app.get("/repos/{repo_id}/libraries", response_model=LibrariesResponse)
     async def repos_libraries(repo_id: str) -> LibrariesResponse:
         rec = _repo(app, repo_id)
