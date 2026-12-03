@@ -46,10 +46,11 @@ class Artifacts:
         """Write JSON-serialisable ``obj`` under the root and return the path."""
         target = self._resolve(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        # Task 22: never write secrets to disk artifacts; keep JSON valid.
+        from app.secrets import scrub as _scrub
+
+        rendered = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False)
+        target.write_text(_scrub(rendered) + "\n", encoding="utf-8")
         return target
 
     def write_text(self, path: str | Path, text: str) -> Path:

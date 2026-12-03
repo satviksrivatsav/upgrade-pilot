@@ -34,6 +34,30 @@ def test_write_json_accepts_path_for(artifacts: Artifacts) -> None:
     assert json.loads(path.read_text(encoding="utf-8")) == {"ok": True}
 
 
+def test_write_json_scrubs_secrets_without_invalidating_json(
+    artifacts: Artifacts,
+) -> None:
+    path = artifacts.write_json(
+        "run-2/secrets.json",
+        {
+            "token": "leak123",
+            "nested": {"password": "hunter2"},
+            "note": "password=hunter3",
+            "ok": 1,
+        },
+    )
+
+    raw = path.read_text(encoding="utf-8")
+    parsed = json.loads(raw)
+    assert parsed["token"] == "***REDACTED***"
+    assert parsed["nested"]["password"] == "***REDACTED***"
+    assert "password=hunter3" not in parsed["note"]
+    assert parsed["ok"] == 1
+    assert "leak123" not in raw
+    assert "hunter2" not in raw
+    assert "hunter3" not in raw
+
+
 def test_write_text(artifacts: Artifacts) -> None:
     path = artifacts.write_text(artifacts.path_for("run-3", "report.md"), "# Report\n")
     assert path.read_text(encoding="utf-8") == "# Report\n"
