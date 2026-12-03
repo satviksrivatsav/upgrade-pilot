@@ -107,9 +107,7 @@ def upgrade_package(worktree: str | Path, dep: str, target: str) -> UpgradeResul
     diff = lock_diff(before_lock, after_lock)
     # A target version may add/drop its own transitive dependencies. What must not
     # happen is changing an already-pinned version of an unrelated package.
-    unrelated = {
-        k: v for k, v in diff.changed_versions.items() if k != key and v[0] and v[1]
-    }
+    unrelated = {k: v for k, v in diff.changed_versions.items() if k != key and v[0]}
     if unrelated:
         raise UvError(f"upgrade would re-resolve unrelated packages: {unrelated}")
     locked_target = diff.changed_versions.get(key, (from_version, from_version))[1]

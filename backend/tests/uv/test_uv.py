@@ -335,6 +335,32 @@ def test_upgrade_refuses_unrelated_lock_changes(project: Path) -> None:
         upgrade_package(project, "iniconfig", "1.2.0")
 
 
+def test_upgrade_refuses_unrelated_lock_removal(project: Path) -> None:
+    """A target may add its own transitive deps, but cannot drop unrelated pins."""
+    fake, _ = fake_uv(
+        project,
+        lock_changes={"1.1.1": "1.2.0"},
+        installs={"iniconfig": "1.2.0"},
+    )
+
+    def removing_uv(worktree, *args, check=True, env=None):
+        result = fake(worktree, *args, check=check, env=env)
+        if args[:1] == ("lock",):
+            lock = project / "uv.lock"
+            text = lock.read_text(encoding="utf-8")
+            lock.write_text(
+                text.replace('name = "anyio"', 'name = "removed-anyio"'),
+                encoding="utf-8",
+            )
+        return result
+
+    with (
+        patch("app.uv.upgrade.run", removing_uv),
+        pytest.raises(UvError, match="unrelated"),
+    ):
+        upgrade_package(project, "iniconfig", "1.2.0")
+
+
 def test_upgrade_refuses_python_file_change(project: Path) -> None:
     fake, _ = fake_uv(
         project,
