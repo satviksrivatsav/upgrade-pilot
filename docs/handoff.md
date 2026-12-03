@@ -44,8 +44,31 @@
 
 **Task 23:** real local e2e over mocks; generated offline fixtures; no locked contracts; target-only uv resolution; no silent no-op/failure. Cost if wrong: network variant requires package index; synthetic offline variant doesn't prove real Pydantic offline; custom graph injections must accept additive kwargs.
 
+## Final review (Task 24, fresh subagent on `git diff af35fce..44e84b5`)
+
+**Pass; no Critical/Important.** Requirement coverage + honest v1 + accuracy + no-new-files + no-spec-change + verification all confirmed; independently re-ran `uv run pytest -q` **482**, `-m 'not network'` **480+2**, `tests/e2e` **5**, ruff check+format **126**, `npm test` **35**, `npm run build`+`npm run lint` clean; `git diff 100db9e..44e84b5 -- docs/spec.md` empty; tree clean; no `.superpowers`. 
+
+**Deferred minors (recorded, not fixed; docs-only):** 
+1. `GET /repos/{id}/checks` returns `{"repo_id","available_checks"}` (not bare `CheckKind[]`); 
+2. `GET /runs/{id}/evidence` returns `{"run_id","evidence":[…],"evidence_path"}` wrapping `evidence.json`, not raw `evidence.json`; 
+3. `GET /libraries/{dep}/versions` `index` = `UV_DEFAULT_INDEX`/`UV_INDEX_URL`+PyPI default, not `pyproject.toml` (upgrade still uses project index); 
+4. `uv-failed`→`uv-upgrade-failed`; migration-caused→NMR never silent; 
+5. `mypy/pyright` kind `typecheck` discovered but runner executes `mypy`; skipped-if-absent at kind level; 
+6. `GET /repos/{id}/libraries`/`POST /repos/inspect` `libraries` is `list[str]` names; already-at-target/extras flags on `app.uv.Dependency`, not endpoint payload; 
+7. `app.api` v1 doesn't inject `configurable.llm`; `app.llm` injection available, pipeline mechanical; 
+8. `app.llm.structured(output_schema,…)` async; `method=`; 
+9. `app.gitwork.cleanup(run_id,repo,…)`; 
+10. per-repo `flock` + `RunStore` lock; worktree `<TMP_ROOT>/upgrade-pilot/<run_id>`; 
+11. frontend `npm run build`=`tsc -b && npm run lint && vite build`, `lint`=`eslint .`; 
+12. `docs/AGENTS.md` root-clean list predates Task-24 `README.md` (ruling recorded); 
+13. run-on density in handoff/rulings; `X-Llm-Api-Key`/`app.llm` scrub effect; harmless. 
+
+`Final: review clean (fresh subagent); minors ledgered.`
+
 ## Next task
 
 None — all 24 tasks complete. Task 24 docs-only; reviewable local commits on `dev`; no remote ops; `docs/spec.md` locked unchanged.
 
 `Task 23: complete (commits d354faf..100db9e, review clean; minors recorded above)`
+
+`Task 24: complete (commits af35fce..44e84b5, review clean)`
