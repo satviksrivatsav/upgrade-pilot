@@ -88,6 +88,18 @@ def _scrub_str(text: str, secrets: Iterable[str]) -> str:
     out = _KV_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
     out = _ENV_RE.sub(lambda m: f"{m.group(1)}{REDACTED}", out)
     out = _HEADER_RE.sub(lambda m: f"{m.group(1)}{REDACTED}", out)
+    # Task 22: app.secrets scrub applied to LLM prompts (.env, *_KEY/_TOKEN/_SECRET, conn strings)
+    from app.secrets.scrub import (
+        _CONNECTION_RE,
+        _ENV_LINE_RE,
+        _KV_SECRET_RE,
+        _PROVIDER_KEY_RE,
+    )
+
+    out = _PROVIDER_KEY_RE.sub(REDACTED, out)
+    out = _CONNECTION_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}:{REDACTED}@", out)
+    out = _KV_SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+    out = _ENV_LINE_RE.sub(lambda m: f"{m.group(1)}{REDACTED}", out)
     return out
 
 

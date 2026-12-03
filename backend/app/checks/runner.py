@@ -16,6 +16,8 @@ from pathlib import Path
 from app.checks.discovery import conditional_toggles, discover_checks
 from app.contracts import CheckKind, CheckResult, CheckToggles, FailureClass
 from app.contracts.checks import FailureAnalysis
+from app.secrets import safe_subprocess_env
+from app.secrets import scrub as _scrub
 
 _CHECK_COMMAND: dict[CheckKind, list[str]] = {
     CheckKind.PYTEST: ["python", "-m", "pytest"],
@@ -77,9 +79,10 @@ def run_checks(
             cwd=str(worktree),
             capture_output=True,
             text=True,
+            env=safe_subprocess_env(),
         )
         duration = time.monotonic() - start
-        output = (proc.stdout + proc.stderr).strip()
+        output = _scrub((proc.stdout + proc.stderr).strip())
         results.append(
             CheckResult(
                 kind=kind,

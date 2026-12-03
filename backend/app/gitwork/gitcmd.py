@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.gitwork.errors import GitError
 from app.gitwork.models import RepoInfo
+from app.secrets import safe_subprocess_env
 
 # Local-only service: these verbs are never allowed through this helper.
 _FORBIDDEN_SUBCOMMANDS = frozenset(
@@ -36,7 +37,9 @@ def run_git(
     if verb in _FORBIDDEN_SUBCOMMANDS:
         raise GitError(f"remote operation is not allowed: git {verb}")
     command = ["git", "-C", str(cwd), *args]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        command, capture_output=True, text=True, check=False, env=safe_subprocess_env()
+    )
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         shown = " ".join(args)

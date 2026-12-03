@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from app.secrets import safe_subprocess_env
 from app.uv.errors import UvError
 
 
@@ -28,7 +28,8 @@ def run(
     if not args or any(not isinstance(a, str) or "\x00" in a for a in args):
         raise UvError("uv arguments must be non-empty strings without NUL bytes")
     command = ["uv", *args]
-    child_env = {**os.environ, **env} if env else None
+    # Task 22: scope child env; strip secret-named keys, never leak secrets.
+    child_env = {**safe_subprocess_env(), **env} if env else safe_subprocess_env()
     try:
         result = subprocess.run(
             command,

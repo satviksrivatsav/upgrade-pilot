@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from app.llm.scrub import REDACTED, scrub
+from app.secrets.scrub import scrub as _secrets_scrub
 
 SENSITIVE_HEADERS: tuple[str, ...] = (
     "Authorization",
@@ -85,4 +86,8 @@ def redact(value: Any) -> Any:
             k: (REDACTED_HEADER_VALUE if _is_sensitive(str(k)) else redact(v))
             for k, v in value.items()
         }
-    return scrub(value)
+    out = scrub(value)
+    # Task 22: app.secrets.scrub applied to logs (`.env`, *_KEY/_TOKEN/_SECRET, conn strings)
+    if isinstance(out, str):
+        out = _secrets_scrub(out)
+    return out

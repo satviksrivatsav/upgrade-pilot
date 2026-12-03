@@ -732,9 +732,13 @@ def emit_artifacts(
     all_warnings = _warnings_for(status, pre_originals)
 
     # write committed artifacts FIRST, then commit, then re-check originals, then commit final report
+    # Task 22: never write secrets to disk artifacts; scrub rendered text.
+    from app.secrets import scrub as _scrub
+
+    evidence_json = _scrub(evidence_json)
     evidence_path.write_text(evidence_json, encoding="utf-8")
     report_path.write_text(
-        _render(pre_originals, status, all_warnings, committed_commits),
+        _scrub(_render(pre_originals, status, all_warnings, committed_commits)),
         encoding="utf-8",
     )
 
@@ -766,7 +770,9 @@ def emit_artifacts(
 
     # render FINAL proof + status in migration-report.md
     report_path.write_text(
-        _render(final_originals, final_status, final_warnings, committed_commits),
+        _scrub(
+            _render(final_originals, final_status, final_warnings, committed_commits)
+        ),
         encoding="utf-8",
     )
 
@@ -795,7 +801,7 @@ def emit_artifacts(
     art.write_text(art.path_for(run, SIDECAR_EVIDENCE), evidence_json)
     art.write_text(
         art.path_for(run, SIDECAR_REPORT),
-        _render(final_originals, status, all_warnings, committed_commits),
+        _scrub(_render(final_originals, status, all_warnings, committed_commits)),
     )
 
     artifacts_commit = ",".join(artifacts_commits)

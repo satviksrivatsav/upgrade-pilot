@@ -22,6 +22,7 @@ from app.contracts import (
     WarningLabel,
 )
 from app.gitwork import Worktree, gitcmd
+from app.secrets import safe_subprocess_env
 from app.uv import sync as uv_sync
 from app.verification.classify import classify_failure
 
@@ -190,6 +191,7 @@ def _blob_bytes(root: Path, commit: str, rel: str) -> bytes | None:
         ["git", "-C", str(root), "show", f"{commit}:{rel}"],
         check=False,
         capture_output=True,
+        env=safe_subprocess_env(),
     )
     return proc.stdout if proc.returncode == 0 else None
 
