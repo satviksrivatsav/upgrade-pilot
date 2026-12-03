@@ -1,75 +1,74 @@
-# React + TypeScript + Vite
+# UpgradePilot — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite (stock scaffold, React Compiler off). Vitest + Testing Library (jsdom). Calls the UpgradePilot FastAPI backend (Task 19 API). **No remote ops. Local only.**
 
-Currently, two official plugins are available:
+Root project README: [`../README.md`](../README.md). Backend: [`../backend/README.md`](../backend/README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Run
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cd frontend
+npm install
+VITE_API_BASE=http://127.0.0.1:8000 npm run dev   # http://localhost:5173
+npm run build                                     # tsc -b && npm run lint && vite build
+npm run preview
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Backend: `cd ../backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8000`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### API base
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+`VITE_API_BASE` — backend origin; trailing `/` trimmed; **default `''` = same origin**. No CORS middleware in backend v1 → serve same-origin / reverse proxy / dev proxy, or set `VITE_API_BASE`. (Scaffold has no Vite dev proxy configured.) `src/api.ts` `API_BASE`.
 
+---
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Vite dev server |
+| `npm run build` | `tsc -b && npm run lint && vite build` |
+| `npm run lint` | ESLint |
+| `npm test` | `vitest run` |
+| `npm run test:watch` | `vitest` |
+| `npm run preview` | preview production build |
+
+Config `vite.config.ts`, `vitest.config.ts` (jsdom), `tsconfig*.json`, `eslint.config.js`. `src/main.tsx` → `App`. `App.css`,`index.css`.
+
+---
+
+## Features (Tasks 20/21)
+
+- **Repo picker**: repo path input → `POST /repos/inspect`; clear errors.
+- **Library dropdown** `GET /repos/{id}/libraries` (fallback inspect list; non-silent); **current auto-shown** `GET /libraries/{dep}/current?repo_id=`; **no manual current input**.
+- **Target**: `GET /libraries/{dep}/versions` **+ manual option**; manual validated locally (non-empty, no whitespace, ≠current) **and** backend re-validates at `POST /runs`; local version mirror of backend `app.uv.versions._compare`; already-at-target marked; **no clone URLs**.
+- **Confirmation modal labels upgrade vs downgrade** (`Confirm upgrade`/`Confirm downgrade`, dep + from→to; `direction=same` blocked); confirm → `POST /runs` `{confirm_direction:true,direction,from_version,to_version,confirmation{dep,from_version,to_version,direction},toggles,add_tests}` matching `app.api.schemas.RunCreateRequest` (extra=forbid).
+- **Toggles**: `add_tests` + **conditional check toggles shown only for detected tools** (`GET /repos/{id}/checks`; `conditionalChecks(null/[])→[]`; pytest/typecheck/static/lint/format; no silent `null→ALL`; `c_strict`; `retry_budget`/`evidence_loop_budget` at API level).
+- **Run view**: live progress **SSE** `GET /runs/{id}/events?follow=true` (`EventSource`); status; **warning label always**; per-change **evidence** (`GET /runs/{id}/evidence`); **patch download** `GET /runs/{id}/patch` (`migration.patch`); `needs-manual-review` surfaced; cancel `POST /runs/{id}/cancel`; retry `POST /runs/{id}/retry`.
+- **Gate modals**: pre-migration (Gate 1) + post-patch (Gate 2); approve/reject → `POST /runs/{id}/approvals`; reject→`cancelled`; **no per-retry gate**.
+- **Pre-existing-failures modal**: warn list; **abort→cancelled** / **proceed→continue** → `POST /runs/{id}/pre-existing`; `success-with-warnings` on proceed; persistent warning; pre-existing not counted as regression.
+- **Statuses**: `success`,`success-with-warnings`,`needs-manual-review`,`cancelled`,`error`.
+- **No silent anything**: discovery/listing failures surfaced; unresolved/dynamic + gaps + conflicts + pre-existing shown.
+
+### Source layout (`frontend/src`)
+
+- `App.tsx`,`App.css`,`index.css`,`main.tsx`
+- `ConfirmationModal.tsx` — upgrade/downgrade confirmation
+- `RunView.tsx` — run + SSE + gates + pre-existing + warning + evidence + patch
+- `api.ts` — Task 19 client (`API_BASE` `VITE_API_BASE`; `EventSource` SSE; patch fetch)
+- `checks.ts` — `conditionalChecks`; `version.ts` — local `_compare` mirror; `direction`
+- tests `*.test.tsx` / `*.test.ts` (Vitest + Testing Library)
+
+---
+
+## Verify (TDD; verify before claiming done)
+
+```bash
+npm test          # vitest run
+npm run build     # tsc -b && eslint && vite build
+npm run lint
 ```
+
+**No silent anything; honest reporting; no remote ops.** `dist/`,`node_modules/` not committed. Lint stock; see `eslint.config.js`. (React Compiler / type-aware lint not enabled; see prior template notes in git history.)

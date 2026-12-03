@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–23 complete (see `docs/handoff.md`); Task 24 not started. Updated after every major task.
+> **Progress:** Tasks 1–24 complete (see `docs/handoff.md`); Task 24 docs-only. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
@@ -267,7 +267,9 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Files:** `README.md`, `docs/`, `backend/README.md`, `frontend/README.md`
 
-- [ ] **Step 1:** document run, config, API, pipeline, gates, verification, artifacts, LLM env, worktree safety, non-goals. **Step 2:** verify commands. **Step 3: Commit.**
+- [x] **Step 1:** document run, config, API, pipeline, gates, verification, artifacts, LLM env, worktree safety, non-goals. **Step 2:** verify commands. **Step 3: Commit.**
+
+**Ruling (Task 24):** root `README.md` created per Task 24 (overrides `docs/AGENTS.md` "root clean" list which predates Task 24; nothing else added at root). **No extra docs files**: repo `docs/AGENTS.md` locks `docs/` to `spec.md`,`plan.md`,`handoff.md`,`AGENTS.md`; all user docs go in `README.md`,`backend/README.md`,`frontend/README.md`; `docs/plan.md`+`docs/handoff.md` updated as ledger; **`docs/spec.md` untouched (locked)**. **No ADRs**: no existing ADR convention; architectural rationale already in locked spec + per-task `Ruling:`s; `documentation-and-adrs` "match existing convention first". `frontend/README.md` stock Vite template replaced. **`executing-plans`** honored **without** `.superpowers` workspace per repo `docs/AGENTS.md` ("no `.superpowers`…no SDD workspaces"; ledger = `docs/handoff.md`); `task-start`/`task-done` scripts not used (would create forbidden workspace); **`test-driven-development` not applicable** (docs-only; no code change; verification = run documented commands; repo TDD unaffected). **Finishing**: `finishing-a-development-branch` → keep branch + local commits only; **no merge/push/PR** per repo + user. Docs accuracy fixes found while verifying: **`python-dotenv` not installed** by `uv sync` (dropped `uvicorn --env-file` claim); **`uv sync` strips non-declared extras**; **2 repo LLM tests `test_zero_global_keys`/`test_fastapi_depends_helper` require `langchain-openai`** → full suite documented as `uv sync --extra native`, core+`FakeChatModel` still offline; **no CORS middleware in v1** documented; `VITE_API_BASE` default `''`; `count_tokens` conservative ~4-chars/token no hard dep. **Honest v1 note**: pipeline mechanical, LLM layer provided + per-request injectable but `app.api` runs don't require a key; `Generate Migration Plan` honest empty-`changes`, concrete edits via `plan_fn`; no LLM-memory-as-evidence. — **Cost if wrong:** docs reflect verified current behavior; numbers (tests/lint/format counts) recorded in `docs/handoff.md`, not re-run in this session after edits to docs-only files; `network` counts depend on configured index. **Verified (fresh, this session):** `uv sync`, `uv sync --extra native`, `uv run pytest -q` **482 passed**, `uv run pytest -q -m 'not network'` **480 passed, 2 deselected**, `uv run pytest -q tests/e2e` **5 passed**, `uv run ruff check .` clean, `uv run ruff format --check .` **126 formatted**; `npm test` **35 passed**, `npm run build` clean, `npm run lint` clean.
 
 ---
 
