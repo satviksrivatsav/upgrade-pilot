@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
-from app.secrets import safe_subprocess_env
+from app.secrets import safe_subprocess_env, scrub
 from app.uv.errors import UvError
 
 
@@ -29,7 +29,7 @@ def run(
         raise UvError("uv arguments must be non-empty strings without NUL bytes")
     command = ["uv", *args]
     # Task 22: scope child env; strip secret-named keys, never leak secrets.
-    child_env = {**safe_subprocess_env(), **env} if env else safe_subprocess_env()
+    child_env = safe_subprocess_env(env)
     try:
         result = subprocess.run(
             command,
@@ -42,7 +42,7 @@ def run(
     except FileNotFoundError as exc:
         raise UvError("uv executable not found on PATH") from exc
     if check and result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
+        detail = scrub((result.stderr or result.stdout).strip())
         raise UvError(
             f"uv {' '.join(args)} failed ({result.returncode}) in {worktree}: {detail}"
         )

@@ -56,5 +56,8 @@ class Artifacts:
         """Write exact text under the root and return the path."""
         target = self._resolve(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        # Task 22: never write secrets to disk artifacts
+        from app.secrets import scrub as _scrub
+
+        target.write_text(_scrub(text), encoding="utf-8")
         return target

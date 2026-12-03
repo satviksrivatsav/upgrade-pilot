@@ -80,7 +80,11 @@ _HEADER_RE = re.compile(
 
 def _scrub_str(text: str, secrets: Iterable[str]) -> str:
     out = text
-    for secret in secrets:
+    # Task 22: known env secrets (app.secrets) + caller knowns; longest-first
+    from app.secrets.scrub import _known_env_secrets
+
+    known = list(secrets) + _known_env_secrets()
+    for secret in sorted(set(known), key=len, reverse=True):
         if secret and isinstance(secret, str) and secret in out:
             out = out.replace(secret, REDACTED)
     for pattern in _KEY_PATTERNS:

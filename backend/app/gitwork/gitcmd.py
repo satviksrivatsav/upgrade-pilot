@@ -8,6 +8,7 @@ from pathlib import Path
 from app.gitwork.errors import GitError
 from app.gitwork.models import RepoInfo
 from app.secrets import safe_subprocess_env
+from app.secrets import scrub as _scrub
 
 # Local-only service: these verbs are never allowed through this helper.
 _FORBIDDEN_SUBCOMMANDS = frozenset(
@@ -41,7 +42,7 @@ def run_git(
         command, capture_output=True, text=True, check=False, env=safe_subprocess_env()
     )
     if check and result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()
+        detail = _scrub((result.stderr or result.stdout).strip())
         shown = " ".join(args)
         raise GitError(f"git {shown} failed ({result.returncode}) in {cwd}: {detail}")
     return result

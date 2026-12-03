@@ -67,6 +67,10 @@ def create_api_app(
     app.state.settings = settings
     app.state.store = store
     app.state.artifacts_root = artifacts_root
+    # Task 22: redact secrets in logs + scrubbed tracebacks + sensitive headers
+    from app.llm.middleware import add_redaction_middleware
+
+    add_redaction_middleware(app)
     app.state.graph_factory = graph_factory
     app.state.checkpointer = checkpointer if checkpointer is not None else MemorySaver()
     app.state.repos = {}  # repo_id -> info

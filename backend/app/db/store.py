@@ -214,7 +214,10 @@ class RunStore:
 
     async def append_event(self, run_id: str, kind: str, payload: Any) -> RunEvent:
         await self.init()
-        payload_json = json.dumps(payload)
+        # Task 22: no secrets persisted; scrub event payloads
+        from app.llm.scrub import scrub as _scrub
+
+        payload_json = json.dumps(_scrub(payload))
         async with self._op_lock, self._sessions() as session:
             await _require_run(session, run_id)
             row = EventRow(

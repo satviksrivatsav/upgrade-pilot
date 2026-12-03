@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 
-from app.secrets.scrub import _is_secret_name
+from app.secrets.scrub import _CONNECTION_RE, _is_secret_name
 
 # explicit provider secret keys (substring match on lowercased name already
 # covers these; kept for clarity / fail-closed)
@@ -39,8 +39,18 @@ def safe_subprocess_env(extra: Mapping[str, str] | None = None) -> dict[str, str
             continue
         if not isinstance(v, str):
             continue
+        if _CONNECTION_RE.search(v):
+            continue
         env[k] = v
     if extra:
         for k, v in extra.items():
+            # fail closed: re-sanitize; never re-add a secret-named key/value
+            kl = k.lower()
+            if kl in _EXPLICIT_DROP or _is_secret_name(kl):
+                continue
+            if not isinstance(v, str):
+                continue
+            if _CONNECTION_RE.search(v):
+                continue
             env[k] = v
     return env

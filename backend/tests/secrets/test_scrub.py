@@ -87,3 +87,53 @@ def test_safe_subprocess_env_extra_and_scope(monkeypatch):
     assert env["FOO"] == "bar"
     assert env["PATH"] == "/bin"
     assert "SECRET_KEY" not in env
+
+
+def test_scrub_preserves_valid_json(tmp_path):
+    import json as _json
+
+    doc = _json.dumps(
+        {
+            "breaking_change": "removed X",
+            "before_after": "password=hunter2 -> Y",
+            "citation": {"snippet": "api_key=abc123", "kind": "changelog"},
+            "password": "hunter2",
+            "nested": {"token": "t", "ok": 1},
+        }
+    )
+    out = scrub(doc)
+    parsed = _json.loads(out)  # must remain valid JSON
+    assert parsed["before_after"] != "password=hunter2 -> Y"
+    assert "hunter2" not in out
+    assert "abc123" not in out
+    assert parsed["password"] == "***REDACTED***"
+    assert parsed["nested"]["token"] == "***REDACTED***"
+    assert parsed["nested"]["ok"] == 1
+    assert parsed["citation"]["kind"] == "changelog"
+
+
+def test_safe_subprocess_env_extra_cannot_readd_secret(monkeypatch):
+    monkeypatch.setenv("X", "1")
+    env = safe_subprocess_env({"OPENAI_API_KEY": "sk-x", "MY_SECRET": "s", "FOO": "ok"})
+    assert "OPENAI_API_KEY" not in env
+    assert "MY_SECRET" not in env
+    assert env["FOO"] == "ok"
+
+
+def test_pwd_not_treated_as_secret(monkeypatch):
+    monkeypatch.setenv("PWD", "/home/user")
+    monkeypatch.setenv("OLDPWD", "/home/old")
+    env = safe_subprocess_env()
+    assert env.get("PWD") == "/home/user"
+    assert env.get("OLDPWD") == "/home/old"
+    # `pwd=...` form still scrubbed only when it names a password, not current-dir
+    out = scrub("OLDPWD=/home/old PWD=/home/user")
+    assert "/home/old" in out
+
+
+def test_connection_string_valued_env_not_passed_to_children(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:secretpw@h/db")
+    monkeypatch.setenv("REDIS_URL", "redis://:pw@h:6379/0")
+    env = safe_subprocess_env()
+    assert not any("secretpw" in v for v in env.values())
+    assert not any("redis://:pw@" in v for v in env.values())
