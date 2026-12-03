@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–22 complete (see `docs/handoff.md`); Tasks 23–24 not started. Updated after every major task.
+> **Progress:** Tasks 1–23 complete (see `docs/handoff.md`); Task 24 not started. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
@@ -239,7 +239,7 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Interfaces:** live progress (SSE); **gate modals** (pre-migration + post-patch; approve/reject); **pre-existing-failures modal**; **warning label always**; status; per-change evidence; **patch download**; `needs-manual-review`. 
 
-- [ ] **Step 1: Write failing component test.** **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS + `npm run build`. **Step 5: Commit.**
+- [x] **Step 1: Write failing component test.** **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS + `npm run build`. **Step 5: Commit.**
 
 ### Task 22: Secrets scrubbing + safe env
 
@@ -259,7 +259,9 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 **Scenarios:** tiny uv app; **Pydantic v1→v2** example; **upgrade** + **downgrade**; pre-existing red + modal proceed→`success-with-warnings`; originals byte-identical; no-regression; patch applies to base; `git format-patch` output; `evidence.json` + `migration-report.md`; retry→`needs-manual-review`; gates. Network-tagged + offline variant.
 
-- [ ] **Step 1: Write failing e2e.** **Step 2:** FAIL. **Step 3: implement glue.** **Step 4:** PASS. **Step 5: Commit.**
+- [x] **Step 1: Write failing e2e.** **Step 2:** FAIL. **Step 3: implement glue.** **Step 4:** PASS. **Step 5: Commit.**
+
+**Ruling (Task 23):** `backend/tests/e2e/test_e2e.py` uses real local git + uv + checks + artifacts; generated local-wheel fixtures satisfy the offline variant without new static `backend/tests/fixtures/*`; no locked contracts changed. Offline scenarios prove tiny app upgrade/downgrade, originals, no regression, gates, pre-existing modal, artifacts/patch, N=2 retry→needs-manual-review; `@pytest.mark.network` real Pydantic 1.10.24→2.14.4. Real-uv glue syncs clean baseline, unwraps `Worktree`, accepts `Worktree` in `app.uv`, defaults real `_default_upgrade`, commits uv lock, routes `settings`, and injects clean `PYTHONPATH`. Preserve transitive add/drop; reject unrelated lock version changes/removals (uv targeted resolution; no unrelated re-resolution). **Cost if wrong:** Pydantic network test needs configured index; offline twin is synthetic `demo-package`; app.api injected `emit_fn` receives extra `settings`. Full suite **482 passed**; offline **480 passed, 2 deselected**; Ruff clean. `Task 23: complete (commits d354faf..100db9e, review clean; minors recorded in docs/handoff.md)`
 
 ### Task 24: Docs
 
