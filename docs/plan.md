@@ -249,7 +249,9 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 - [x] **Step 1: Write failing test.** **Step 2:** FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5: Commit.**
 
-**Ruling (Task 22):** `app.secrets.scrub` and `app.secrets.safe_subprocess_env` are the standalone safe-env/scrubbing APIs; scrub known env secrets, provider tokens, `.env`, `*_KEY`/`*_TOKEN`/`*_SECRET`, passwords, connection strings, and JSON-aware fields while preserving valid JSON; apply scrubbing to LLM prompts, artifacts, logs/events, and errors; scope every subprocess environment through `safe_subprocess_env`, including re-sanitizing `extra`; no locked contracts changed. Added JSON-artifact regression proof for `Artifacts.write_json`. **Cost if wrong:** pattern-based scrubbing cannot guarantee removal of arbitrary unlabelled secrets; patch integrity remains preserved rather than scrubbing repository patch content. `Task 22: complete (commits 49bb2b8..ffd2642, review clean)`
+**Ruling (Task 22):** `app.secrets.scrub` and `app.secrets.safe_subprocess_env` are the standalone safe-env/scrubbing APIs; scrub known env secrets, provider tokens, `.env`, `*_KEY`/`*_TOKEN`/`*_SECRET`, passwords, connection strings, and JSON-aware fields while preserving valid JSON; apply scrubbing to LLM prompts, artifacts, logs/events, and errors; scope every subprocess environment through `safe_subprocess_env`, including re-sanitizing `extra`; no locked contracts changed. Added JSON-artifact regression proof for `Artifacts.write_json`. **Cost if wrong:** pattern-based scrubbing cannot guarantee removal of arbitrary unlabelled secrets; patch integrity remains preserved rather than scrubbing repository patch content. `Task 22: complete (commits 49bb2b8..ffd2642, review clean; broader-review minors parked in docs/handoff.md)`
+
+`Task 22: minor (deferred): broader-review F2-F10 recorded in docs/handoff.md; F1 unscrubbed Artifacts.write_json addressed by ffd2642.`
 
 ### Task 23: End-to-end on fixture uv repos
 
