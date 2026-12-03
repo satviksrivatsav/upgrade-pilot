@@ -273,4 +273,10 @@ The five inputs/failure modes most likely to bite a user; each has a test added 
 
 ---
 
+### Verification pass (not a numbered task): SDE team `sde-verify`, read-only
+
+- [x] Launch SDE team; verify implementation against **locked** `docs/spec.md` + this plan; no source changes; no remote ops; no `.superpowers`/scratch; honest reporting; re-run key gates independently; update ledger.
+
+**Ruling (Verification pass):** Fresh independent check. Backend `backend/`: `uv sync`; `uv sync --extra native`; `uv run pytest -q -m 'not network'` **480 passed, 2 deselected**; `uv run pytest -q tests/e2e` **5 passed**; `uv run pytest -q` **482 passed**; `uv run ruff check .` clean; `uv run ruff format --check .` **126**. Frontend `frontend/`: `npm ci`; `npm test` **35 passed (5)**; `npm run build` clean; `npm run lint` clean. Pipeline order `app.graph` == spec §3; N=2 evidence + N=2 retry; two gates + pre-existing; statuses; contracts; no silent anything; git-safety; `docs/spec.md` unchanged; `git status`/`git diff` clean. **Spec-pipeline-audit teammate did not report in time → not counted; scope independently verified.** Frontend honest extras (not blocking; recorded not hidden): no UI **retry** though backend `/retry`+README; no UI **c-strict** (hardcoded false); minimal gate-modal payload; library not marking extras/already-at-target (backend has it); add-tests not gated on runner; 1 critical `cross-spawn` npm-audit; `README` vs impl minors (Task-24 ledger). **Cost if wrong:** read-only verification + fresh full test/lint/build/git runs; nothing silently dropped. No contracts/spec change. — `Verification pass: complete (read-only; no remote ops)`
+
 **Plan saved.** Execution method already chosen: **subagent-driven-development**.

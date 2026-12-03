@@ -2,7 +2,7 @@
 
 **Repo:** `/home/satvik/Code/upgrade-pilot`  
 **Branch:** `dev`  
-**Code HEAD:** `100db9e` + this docs update  
+**Code HEAD:** `9fe1c9f` + this docs update  
 **Status:** Tasks 1–24 complete; Task 24 docs-only, no code/contract changes. Locked `docs/spec.md` unchanged; local commits only; no remote ops.
 
 ## Task 23 — End-to-end fixture repositories
@@ -72,3 +72,26 @@ None — all 24 tasks complete. Task 24 docs-only; reviewable local commits on `
 `Task 23: complete (commits d354faf..100db9e, review clean; minors recorded above)`
 
 `Task 24: complete (commits af35fce..44e84b5, review clean)`
+
+## Verification pass — SDE team `sde-verify` (read-only; no source changes; no remote ops)
+
+Fresh independent verification of the implementation against locked `docs/spec.md`. **Repo left clean; `docs/spec.md` unchanged; nothing silently dropped.**
+
+**Teammates (read-only; `worktree:false`; no commits):**
+- `backend-quality` (build): `uv sync`, `uv sync --extra native`, `uv run pytest -q -m 'not network'`, `uv run pytest -q tests/e2e`, `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .`. **PASS.**
+- `frontend-quality` (build): `npm ci`, `npm test`, `npm run build`, `npm run lint`. **PASS** + coverage of Tasks 20/21 & §2/§7. `npm ci` online; **1 critical `cross-spawn` audit finding (GHSA-ghv9-86vm-4v8m via eslint) not fixed (read-only)**.
+- `safety-ledger` (explore; no shell): **PASS** on all verifiable checks; honest UNVERIFIABLE list; minor flags. (Sandbox has no shell/git; lead re-ran git checks itself.)
+- `spec-pipeline-audit` (explore): **did not report within window; shut down; NOT counted as pass.** Its scope was verified independently by lead + other teammates. **Honest gap in this pass.**
+
+**Lead re-ran itself (fresh, this session, `verification-before-completion`):**
+- Backend `backend/`: `uv run pytest -q -m 'not network'` **480 passed, 2 deselected**; `uv run pytest -q tests/e2e` **5 passed**; `uv run pytest -q` **482 passed**; `uv run ruff check .` **clean**; `uv run ruff format --check .` **126 formatted**.
+- Frontend `frontend/`: `npm test` **35 passed (5 files)**; `npm run build` **clean**; `npm run lint` **clean**.
+- Pipeline order independently confirmed `backend/app/graph/graph.py:101-183` matches locked §3 exactly; Sufficient-Evidence N=2 (`evidence_loop_budget`); retry N=2/stage (`retry_budget`; migration-caused only; flaky re-run once; keep best; exhausted→`needs-manual-review` never `success`); two `interrupt` gates + separate pre-existing modal; reject→`cancelled`.
+- Git safety independently re-ran: `git diff --name-only HEAD -- docs/spec.md` empty; `git diff af35fce..HEAD --name-only -- docs/spec.md` empty; `git diff --name-only`/`--cached` empty; `git status --porcelain=v1 -uall` empty; `git show HEAD:docs/spec.md` header `Status: **locked**…`; `git ls-files --error-unmatch .env` not tracked; `git remote -v` `origin` configured, **no fetch/push/merge performed**; root has no `.superpowers`/`.worktrees`/scratch; `docs/` only 4 allowed files.
+- Pre-existing warnings noted honestly (langsmith `asyncio.iscoroutinefunction`; FastAPI `on_event`; counts vary); no failures.
+
+**Ruling (Verification pass):** implementation satisfies locked `docs/spec.md`; recorded deferrals (I6/I7/C3-full/I10 etc. in `docs/plan.md`, minors in this file, frontend G1–G11 incl. no UI retry `/retry`, no UI c-strict, minimal gate-modal payload, `1 critical` cross-spawn audit, `README`-vs-impl notes in `docs/plan.md` Task 24) remain honestly recorded, not silently dropped. **Cost if wrong:** verification is read-only static + fresh full test/lint/build/git runs; `spec-pipeline-audit` non-report + teammate-without-shell git checks independently re-run by lead.
+
+**Correction applied here:** stale handoff HEAD `100db9e`→`9fe1c9f`; earlier `git diff 100db9e..44e84b5` strings in Task-24 text are historical snapshots; `spec.md` untouched.
+
+`Verification pass: complete (read-only; no commits by teammates; lead records ledger; no remote ops)`
