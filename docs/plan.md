@@ -1,6 +1,6 @@
 # UpgradePilot Implementation Plan
 
-> **Progress:** Tasks 1–21 complete (see `docs/handoff.md`); Tasks 22–24 not started. Updated after every major task.
+> **Progress:** Tasks 1–22 complete (see `docs/handoff.md`); Tasks 23–24 not started. Updated after every major task.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 

@@ -3,7 +3,7 @@
 **Repo:** `/home/satvik/Code/upgrade-pilot`
 **Branch:** `dev`
 **HEAD:** Task 20 `18f8c5c` (code `e42ba8d`, docs `18f8c5c`) + Task 19 `294dad7` + Task 18 `ae96f6a` + final-review fix pass `caca22a`; clean tree
-**Status:** Tasks 1–21 complete + final-review fix pass (**backend 463 passed**; frontend **35 vitest** + `npm run build`; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
+**Status:** Tasks 1–22 complete + final-review fix pass (**backend 475 passed**; frontend **35 vitest** + `npm run build`; `uv run ruff check .` clean; `uv run ruff format --check` clean; frontend `npm run build` passes; offline; no contracts modified; no remote ops). `app.artifacts`/`app.db.store` ruff-format applied.
 - Clean tree; no untracked scratch. No `.superpowers`/`.worktrees`/`.ruff_cache`. **`docs/` is the central board.**
 
 ### Task 16 review round 1 — fixes (review clean)
@@ -40,6 +40,8 @@
 **Ruling (Task 17):** see `docs/plan.md`. **Cost if wrong:** explicit-edge retry duplicates Task-14 loop rather than `RetryController.run`; `MemorySaver` not durable cross-process without `RunStore`; no-LLM default planner empty changes; real-uv migration path deferred to Task 23 e2e; pre-existing modal ordering before GATE1 (spec-consistent); `evidence_at_bound` default `proceed-with-flagged-gaps`. 
 **Task 17: complete (commits 321d141..f5a0520 + fix round 94e0876, review clean)**
 **Task 17 fix round 1/5** (separate reviewer `ses_dc8a6261dffeH8aHLgnVJnwtAA`): C1 clamp NMR; C2 safe-default reject/abort; C3 apply_fn→migration-caused; I1 retry_budget; I2 c_strict/add_tests; I3 drop commit_fn; I4 merge warnings; I5 check-discovery; I8 unresolved; I9 latest uv_failed; +7 tests; **421 passed**; ruff clean. Noted not fully implemented: I6 request-type routing, I7 evidence_attested no-op, C3-full restore/repair, I10 no-op/uv-bump honesty, extend/re-trigger (Task19), M9 msgpack, ERROR not produced. `f5a0520..94e0876`.
+
+**Last completed task: Task 22 — Secrets scrubbing + safe env (`app.secrets` standalone `scrub` + `safe_subprocess_env`; JSON-aware; `.env`/`*_KEY`/`*_TOKEN`/`*_SECRET`/passwords/provider-tokens/connection-strings; applied LLM prompts + artifacts + logs (`add_redaction_middleware` wired); no secrets on disk artifacts; `.patch` integrity preserved; scoped fail-closed subprocess env all 5 sites; scrubbed errors + `append_event`; no contracts; TDD; backend 475 + ruff clean).**
 
 **Last completed task: Task 21 — Frontend run view + SSE + gates + pre-existing modal + warning label + per-change evidence + patch download (`frontend/src/RunView.tsx` + `WarningLabel` + `GateModal`/`PreExistingModal`/`EvidenceList`; `app.api.connectEvents` SSE `follow=true`; gate1/gate2 approve/reject→`POST /runs/{id}/approvals`; pre-existing abort/proceed→`POST /runs/{id}/pre-existing`; cancel; patch `GET /runs/{id}/patch` download; always-on persistent warning; `needs-manual-review`; additive read-only `GET /runs/{id}/evidence` (path-confined, `Evidence`-validated, non-silent 404/422); no locked contracts; TDD; backend 463 + frontend 35 + build + ruff clean).**
 
@@ -177,8 +179,8 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 1. `cd /home/satvik/Code/upgrade-pilot`
 2. Confirm `git status` is clean and branch is `dev`
-3. `cd backend && uv run pytest -q` → expect **463 passed**; frontend `npm test` → **35**; `npm run build`
-4. Tasks 1–21 complete; next per `docs/plan.md`: **Task 22 — Secrets scrubbing + safe env** (and Task 23 e2e, Task 24 docs); TDD; commit
+3. `cd backend && uv run pytest -q` → expect **475 passed**; frontend `npm test` → **35**; `npm run build`
+4. Tasks 1–22 complete; next per `docs/plan.md`: **Task 23 — End-to-end on fixture uv repos** (and Task 24 docs); TDD; commit
 5. **Update `docs/plan.md` + rewrite `docs/handoff.md` after each major task/commit**; append completion `Task <N>: complete (commits <base7>..<head7>, review clean)`. See `docs/AGENTS.md`. No `.superpowers` workspace.
 
 
@@ -189,3 +191,4 @@ Frontend (from `frontend/`): `npm install`; `tsc -b && eslint && vite build` (PA
 
 **Task 20: complete (commits 7950921..e42ba8d, review clean)**
 **Task 21: complete (commits e977e61..f86a8b0, review clean)**
+**Task 22: complete (commits 49bb2b8..8ce0d42, review clean)**
