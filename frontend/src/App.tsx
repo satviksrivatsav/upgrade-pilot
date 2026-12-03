@@ -3,6 +3,7 @@ import './App.css'
 import { currentVersion, inspectRepo, listAvailableChecks, listLibraries, listVersions, startRun } from './api'
 import { conditionalChecks, type CheckKind, type CheckToggles } from './checks'
 import { ConfirmationModal } from './ConfirmationModal'
+import { RunView } from './RunView'
 import { direction as computeDirection, type Direction } from './version'
 
 const MANUAL = '__manual__'
@@ -299,7 +300,7 @@ function App() {
         </section>
       )}
 
-      {started && <p role="status">Run started: {started}</p>}
+      {started && <RunView runId={started} />}
       {error && (
         <p className="error" role="alert">
           {error}

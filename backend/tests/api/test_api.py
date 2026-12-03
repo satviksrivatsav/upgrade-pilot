@@ -738,3 +738,61 @@ async def test_i2_concurrent_duplicate_approval_no_error(tmp_path):
         # gate1 was consumed once; one _drive; not silently green
         approvals = await store.list_approvals(run_id)
         assert not any(a.notes == "race" for a in approvals)
+
+
+@pytest.mark.asyncio
+async def test_run_evidence_serves_evidence_json(tmp_path):
+    """Task 21: per-change evidence served read-only; non-silent when absent."""
+    client, store, artifacts_root = await make_client(tmp_path)
+    async with client:
+        rec = await store.create_run(
+            repo_path=str(tmp_path),
+            dep="somepkg",
+            from_version="1.0.0",
+            to_version="2.0.0",
+            direction=Direction.UPGRADE,
+        )
+        run_id = rec.run_id
+        # missing -> 404, not silently empty
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code == 404, r.text
+        # unknown run -> 404
+        r = await client.get("/runs/nope/evidence")
+        assert r.status_code == 404
+        # present sidecar evidence.json -> parsed list
+        root = artifacts_root / run_id
+        root.mkdir(parents=True, exist_ok=True)
+        ev = [
+            {
+                "breaking_change": "removed X",
+                "citation": {
+                    "url_or_path": "https://example/changelog",
+                    "kind": "changelog",
+                    "version": "2.0.0",
+                    "snippet": "X removed",
+                    "accessed_at": "2026-01-01T00:00:00Z",
+                },
+                "usage": {
+                    "file": "app.py",
+                    "line": 3,
+                    "symbol": "X",
+                    "kind": "call",
+                    "confidence": "high",
+                    "unresolved": False,
+                    "snippet": "X()",
+                },
+                "confidence": "high",
+                "before_after": "X() -> Y()",
+                "why_safe": "Y is drop-in",
+                "tests_added": [],
+                "verification_result": "passed",
+            }
+        ]
+        import json as _json
+
+        (root / "evidence.json").write_text(_json.dumps(ev), encoding="utf-8")
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["run_id"] == run_id
+        assert body["evidence"] == ev

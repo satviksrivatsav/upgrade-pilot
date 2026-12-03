@@ -607,6 +607,28 @@ def create_api_app(
             "status": artifacts.get("status"),
         }
 
+    @app.get("/runs/{run_id}/evidence")
+    async def run_evidence(run_id: str) -> dict[str, Any]:
+        """Per-change evidence.json (sidecar artifact); non-silent when absent."""
+        await _get(store, run_id)
+        root = app.state.artifacts_root / run_id
+        candidate = root / "evidence.json"
+        if not candidate.exists():
+            raise HTTPException(status_code=404, detail="no evidence artifact")
+        try:
+            evidence = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(
+                status_code=422, detail=f"evidence.json unreadable: {exc}"
+            ) from exc
+        if not isinstance(evidence, list):
+            raise HTTPException(status_code=422, detail="evidence.json is not a list")
+        return {
+            "run_id": run_id,
+            "evidence": evidence,
+            "evidence_path": str(candidate),
+        }
+
     @app.get("/runs/{run_id}/patch", response_class=PlainTextResponse)
     async def run_patch(run_id: str) -> PlainTextResponse:
         await _get(store, run_id)
