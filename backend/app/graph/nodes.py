@@ -807,6 +807,7 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
             proceed_with_pre_existing=proceed,
             base=get(state, "worktree_commit", "") or wt.commit or wt.base or "main",
             run_id=get(state, "run_id", ""),
+            settings=deps.settings,
         )
         status = _result_field(
             result,

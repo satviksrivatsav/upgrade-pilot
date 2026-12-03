@@ -8,6 +8,7 @@ or toggled off are reported as skipped, never as failures.
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import time
 from dataclasses import dataclass
@@ -73,13 +74,22 @@ def run_checks(
             results.append(_skipped(kind, tool))
             continue
         start = time.monotonic()
+        check_env = safe_subprocess_env()
+        root = Path(worktree).resolve()
+        venv_root = root / ".venv"
+        site_packages = [str(p) for p in venv_root.glob("lib/python*/site-packages")]
+        site_packages += [str(p) for p in venv_root.glob("Lib/site-packages")]
+        python_path = [str(root), *site_packages]
+        if check_env.get("PYTHONPATH"):
+            python_path.append(check_env["PYTHONPATH"])
+        check_env["PYTHONPATH"] = os.pathsep.join(python_path)
         proc = subprocess.run(
             _CHECK_COMMAND[kind],
             check=False,
             cwd=str(worktree),
             capture_output=True,
             text=True,
-            env=safe_subprocess_env(),
+            env=check_env,
         )
         duration = time.monotonic() - start
         output = _scrub((proc.stdout + proc.stderr).strip())

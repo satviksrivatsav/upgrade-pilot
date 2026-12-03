@@ -10,9 +10,10 @@ from app.secrets import safe_subprocess_env, scrub
 from app.uv.errors import UvError
 
 
-def as_worktree_path(worktree: str | Path) -> Path:
+def as_worktree_path(worktree: object) -> Path:
     """Resolve a worktree path and refuse a non-directory up front."""
-    path = Path(worktree).expanduser().resolve()
+    raw = getattr(worktree, "path", worktree)
+    path = Path(raw).expanduser().resolve()  # type: ignore[arg-type]
     if not path.is_dir():
         raise UvError(f"worktree directory does not exist: {path}")
     return path

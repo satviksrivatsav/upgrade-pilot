@@ -79,7 +79,11 @@ def build_graph(
         validate_fn=validate_fn or validate_repo,
         create_worktree_fn=create_worktree_fn or create_worktree,
         emit_fn=emit_fn or _default_emit,
-        upgrade_fn=(None if upgrade_fn is _UNSET else upgrade_fn),
+        upgrade_fn=(
+            _default_upgrade
+            if upgrade_fn is _UNSET and apply_fn is None
+            else (None if upgrade_fn is _UNSET else upgrade_fn)
+        ),
         checks=checks,
         retry_budget=retry_budget,
         c_strict=c_strict,
@@ -263,6 +267,20 @@ def _get(state: Any, key: str, default: Any = None) -> Any:
 
 
 # --- real Task implementations (defaults; vendor-free) -----------------------
+def _default_upgrade(worktree: Any, dep: str, target: str) -> Any:
+    """Run controlled uv refresh + sync, then commit the bump for MigrationEngineer."""
+    from app.gitwork import commit_attempt
+    from app.uv import lock_versions, upgrade_package
+    from app.uv.names import normalize
+
+    wt_path = worktree.path if hasattr(worktree, "path") else worktree
+    if lock_versions(wt_path).get(normalize(dep)) == target:
+        return None  # retry after an earlier uv attempt: no-op is not a new failure
+    result = upgrade_package(wt_path, dep, target)
+    commit_attempt(worktree, f"uv lock: {dep}=={target}")
+    return result
+
+
 def _default_research(
     dep: str, from_version: str, to_version: str, direction: Direction
 ) -> Any:
@@ -298,6 +316,10 @@ def _default_verify(
 
 
 def _default_baseline(worktree_path: str) -> Baseline:
+    """Build a clean worktree venv before measuring the unmodified baseline."""
+    from app.uv import sync
+
+    sync(worktree_path)
     return capture_baseline(worktree_path)
 
 
