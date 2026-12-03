@@ -609,23 +609,30 @@ def create_api_app(
 
     @app.get("/runs/{run_id}/evidence")
     async def run_evidence(run_id: str) -> dict[str, Any]:
-        """Per-change evidence.json (sidecar artifact); non-silent when absent."""
+        """Per-change evidence.json (sidecar artifact); non-silent + path-confined."""
+        from app.contracts import Evidence as _Evidence
+
         await _get(store, run_id)
-        root = app.state.artifacts_root / run_id
-        candidate = root / "evidence.json"
-        if not candidate.exists():
+        candidate = _confined_evidence_path(app.state.artifacts_root, run_id)
+        if not candidate.exists() or not candidate.is_file():
             raise HTTPException(status_code=404, detail="no evidence artifact")
         try:
-            evidence = json.loads(candidate.read_text(encoding="utf-8"))
+            raw = json.loads(candidate.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise HTTPException(
                 status_code=422, detail=f"evidence.json unreadable: {exc}"
             ) from exc
-        if not isinstance(evidence, list):
+        if not isinstance(raw, list):
             raise HTTPException(status_code=422, detail="evidence.json is not a list")
+        try:
+            evidence = [_Evidence.model_validate(item) for item in raw]
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"evidence.json invalid Evidence: {exc}"
+            ) from exc
         return {
             "run_id": run_id,
-            "evidence": evidence,
+            "evidence": [e.model_dump(mode="json") for e in evidence],
             "evidence_path": str(candidate),
         }
 
@@ -662,6 +669,36 @@ def create_api_app(
         )
 
     return app
+
+
+def _confined_evidence_path(artifacts_root: str | Path, run_id: str) -> Path:
+    """Resolve ``<artifacts_root>/<run_id>/evidence.json`` confined to artifacts root.
+
+    Fail closed: invalid run_id, escaping path, or symlinked artifact/run-dir
+    rejected with 422; confinement to the artifacts root is enforced.
+    """
+    if not run_id or Path(run_id).name != run_id or run_id in (".", ".."):
+        raise HTTPException(status_code=422, detail="invalid run_id for evidence")
+    base = Path(artifacts_root).resolve()
+    run_root = (base / run_id).resolve()
+    if not run_root.is_relative_to(base):
+        raise HTTPException(
+            status_code=422, detail="evidence path escapes artifacts root"
+        )
+    candidate = run_root / "evidence.json"
+    if candidate.is_symlink():
+        raise HTTPException(status_code=422, detail="evidence.json symlink not allowed")
+    try:
+        resolved = candidate.resolve(strict=False)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=422, detail=f"evidence path error: {exc}"
+        ) from exc
+    if not resolved.is_relative_to(base):
+        raise HTTPException(
+            status_code=422, detail="evidence path escapes artifacts root"
+        )
+    return resolved
 
 
 # --- background graph driver -------------------------------------------------

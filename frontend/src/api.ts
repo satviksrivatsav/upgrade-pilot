@@ -268,6 +268,8 @@ export function connectEvents(runId: string, onEvent: (kind: string, data: unkno
     return [k, fn] as const
   })
   es.onmessage = handler('message') as (ev: MessageEvent) => void
+  // no silent anything: surface transport errors to the run view
+  es.onerror = () => onEvent('sse.error', { run_id: runId, message: 'SSE transport error; live progress may be stale' })
   return () => {
     for (const [k, fn] of fns) es.removeEventListener(k, fn as EventListener)
     es.close()

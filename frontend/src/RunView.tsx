@@ -135,9 +135,15 @@ function EvidenceList({ evidence }: { evidence: Evidence[] }) {
         <li key={i} className="evidence-item">
           <strong>{e.breaking_change}</strong>
           <div className="hint">
-            {e.usage.file}:{e.usage.line} <code>{e.usage.symbol}</code> ({e.usage.kind}, confidence {e.confidence}
+            {e.usage.file}:{e.usage.line} <code>{e.usage.symbol}</code> ({e.usage.kind}, confidence {e.confidence};
+            usage {e.usage.confidence}
             {e.usage.unresolved ? ', unresolved' : ''})
           </div>
+          {e.usage.snippet && (
+            <div className="hint">
+              usage snippet: <code>{e.usage.snippet}</code>
+            </div>
+          )}
           <div>
             <code>{e.before_after}</code>
           </div>
@@ -145,8 +151,10 @@ function EvidenceList({ evidence }: { evidence: Evidence[] }) {
           <div className="hint">verification: {e.verification_result}</div>
           {e.tests_added.length > 0 && <div className="hint">tests added: {e.tests_added.join(', ')}</div>}
           <div className="hint">
-            citation: {e.citation.url_or_path} ({e.citation.kind}, {e.citation.version})
+            citation: {e.citation.url_or_path} ({e.citation.kind}, {e.citation.version}
+            {e.citation.accessed_at ? `, accessed ${e.citation.accessed_at}` : ''})
           </div>
+          {e.citation.snippet && <div className="hint">citation snippet: {e.citation.snippet}</div>}
         </li>
       ))}
     </ul>
@@ -168,6 +176,7 @@ export function RunView({ runId }: RunViewProps) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const mounted = useRef(true)
+  const closeEvents = useRef<(() => void) | null>(null)
 
   const refreshEvidence = useCallback(async () => {
     try {
@@ -180,8 +189,9 @@ export function RunView({ runId }: RunViewProps) {
     try {
       const arts = await listArtifacts(runId)
       if (mounted.current) setArtifacts(arts)
-    } catch {
-      /* artifacts listing optional; patch fetch is non-silent on click */
+    } catch (e) {
+      // no silent anything: surface artifacts listing failure (patch still non-silent on click)
+      if (mounted.current) setNotice(`artifacts listing failed: ${e instanceof Error ? e.message : String(e)}`)
     }
   }, [runId])
 
@@ -211,17 +221,23 @@ export function RunView({ runId }: RunViewProps) {
         setPendingGate(null)
         setPendingPreExisting(null)
         void refreshEvidence()
+        closeEvents.current?.() // terminal: stop SSE
       } else if (kind === 'run.cancelled') {
         setStatus('cancelled')
         setPendingGate(null)
         setPendingPreExisting(null)
+        closeEvents.current?.()
       } else if (kind === 'run.error') {
         setStatus('error')
         setError(typeof d.error === 'string' ? d.error : 'run error')
         setPendingGate(null)
         setPendingPreExisting(null)
+        closeEvents.current?.()
       } else if (kind === 'needs_manual_review') {
         setStatus('needs-manual-review')
+      } else if (kind === 'sse.error') {
+        // no silent anything: live SSE transport issue surfaced
+        setNotice(typeof d.message === 'string' ? d.message : 'SSE transport error; live progress may be stale')
       }
     },
     [refreshEvidence],
@@ -241,9 +257,11 @@ export function RunView({ runId }: RunViewProps) {
         if (mounted.current) setError(e instanceof Error ? e.message : String(e))
       })
     const close = connectEvents(runId, onEvent)
+    closeEvents.current = close
     return () => {
       mounted.current = false
       close()
+      closeEvents.current = null
     }
   }, [runId, onEvent, refreshEvidence])
 

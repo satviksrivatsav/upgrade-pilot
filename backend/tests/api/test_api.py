@@ -796,3 +796,39 @@ async def test_run_evidence_serves_evidence_json(tmp_path):
         body = r.json()
         assert body["run_id"] == run_id
         assert body["evidence"] == ev
+
+
+@pytest.mark.asyncio
+async def test_run_evidence_path_confined_and_validated(tmp_path):
+    """Task 21 fix: evidence.json path-confined + per-change Evidence validated."""
+    client, store, artifacts_root = await make_client(tmp_path)
+    async with client:
+        rec = await store.create_run(
+            repo_path=str(tmp_path),
+            dep="somepkg",
+            from_version="1.0.0",
+            to_version="2.0.0",
+            direction=Direction.UPGRADE,
+        )
+        run_id = rec.run_id
+        root = artifacts_root / run_id
+        root.mkdir(parents=True, exist_ok=True)
+        # not a list -> 422
+        (root / "evidence.json").write_text("{}", encoding="utf-8")
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code == 422
+        # list with invalid Evidence entry -> 422 (not silently passed through)
+        (root / "evidence.json").write_text('[{"ok": true}]', encoding="utf-8")
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code == 422
+        # invalid json -> 422
+        (root / "evidence.json").write_text("not json", encoding="utf-8")
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code == 422
+        # symlinked evidence.json escaping artifacts root -> 422 (path-confined)
+        secret = tmp_path / "secret.json"
+        secret.write_text("[1,2,3]", encoding="utf-8")
+        (root / "evidence.json").unlink()
+        (root / "evidence.json").symlink_to(secret)
+        r = await client.get(f"/runs/{run_id}/evidence")
+        assert r.status_code in (404, 422), r.text
