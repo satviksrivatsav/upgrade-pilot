@@ -672,6 +672,21 @@ def create_api_app(
             media_type="text/x-diff",
         )
 
+    # Task 3 / spec §14: configure-once + instrument FastAPI + request logging.
+    # Keep `add_redaction_middleware(app)` above where it is; do NOT reorder.
+    # `/health` (added by app.main.create_app) is NOT excluded.
+    try:
+        from app.observability import install_fastapi_instrumentation
+
+        install_fastapi_instrumentation(app, settings)
+    except Exception:  # noqa: BLE001 - instrumentation never breaks startup
+        import logging
+
+        # scrubbed message only; no raw exc_info / secrets; root RedactFilter too
+        logging.getLogger("app.observability").error(
+            "observability: install_fastapi_instrumentation failed; continuing"
+        )
+
     return app
 
 

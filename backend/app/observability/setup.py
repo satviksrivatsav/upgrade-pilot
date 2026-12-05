@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 __all__ = [
     "configure_observability",
     "force_flush",
+    "install_fastapi_instrumentation",
     "scrubbing_options",
     "shutdown",
 ]
@@ -106,6 +107,32 @@ def configure_observability(settings: Settings, *, force: bool = False) -> None:
         _configured = True
     except Exception:  # noqa: BLE001
         _safe_log("configure")
+
+
+def install_fastapi_instrumentation(app, settings: Settings) -> None:
+    """Configure-once then instrument FastAPI + add request-log middleware.
+
+    `configure_observability(settings)` (idempotent) first, then
+    `logfire.instrument_fastapi(app, capture_headers=False,
+    excluded_urls="openapi.json,docs,redoc")`. `/health` is NOT excluded.
+    Existing `add_redaction_middleware(app)` call site is untouched; we only
+    *add* `RequestLogMiddleware`. Everything guarded `_safe` — never breaks
+    app startup or a request. No header capture; root `RedactFilter` scrubs.
+    """
+    configure_observability(settings)
+    _safe(
+        "instrument_fastapi",
+        logfire.instrument_fastapi,
+        app,
+        capture_headers=False,
+        excluded_urls="openapi.json,docs,redoc",
+    )
+    try:
+        from app.observability.middleware import RequestLogMiddleware
+
+        app.add_middleware(RequestLogMiddleware)
+    except Exception:  # noqa: BLE001 - instrumentation never breaks startup
+        _safe_log("add_middleware")
 
 
 def force_flush(timeout_millis: int = 3000) -> None:

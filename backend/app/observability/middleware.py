@@ -1,0 +1,129 @@
+"""Pure-ASGI observability middleware (spec §14).
+
+`RequestLogMiddleware` emits `http.request.start` / `http.request.complete`
+(method / route / status) and on exception `logfire.exception` + re-raise; it
+skips non-HTTP scopes (WebSocket) and is **SSE-safe** (never buffers; observes
+`send` pass-through). `HttpMetricsMiddleware` (Task 5) records low-cardinality
+HTTP metrics. Every emission is guarded — instrumentation never breaks a
+request. No header value, secret, or raw payload is logged; scrubbed attributes
+only; root `RedactFilter` still scrubs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
+
+import logfire
+
+from app.observability.scrub import scrub_attributes
+
+__all__ = ["HttpMetricsMiddleware", "RequestLogMiddleware"]
+
+logger = logging.getLogger("app.observability.middleware")
+
+# ASGI types
+Scope = MutableMapping[str, Any]
+Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
+Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
+ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+HTTP_ROUTE_UNMATCHED = "unmatched"
+
+
+def _safe(action: str, fn, *args, **kwargs):
+    """Run `fn`; on any error log a scrubbed message, never raise/swallow."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a request
+        _safe_log(action)
+        return None
+
+
+def _safe_log(action: str) -> None:
+    try:
+        logger.error("observability: %s failed; continuing", action)  # no secrets
+    except Exception:  # noqa: BLE001 - last-resort; nothing else to do
+        return
+
+
+def _route_of(scope: Scope, fallback: str) -> str:
+    """Matched route template (`scope['route'].path`); fallback `unmatched`/path."""
+    route = scope.get("route")
+    path = getattr(route, "path", None)
+    if isinstance(path, str) and path:
+        return path
+    return fallback or HTTP_ROUTE_UNMATCHED
+
+
+def _emit(name: str, **attrs: Any) -> None:
+    """Guarded `logfire.info` with scrubbed attributes; never an f-string msg."""
+    _safe("log", logfire.info, name, **scrub_attributes(attrs))
+
+
+class RequestLogMiddleware:
+    """Pure-ASGI request logger. Skip non-HTTP; SSE-safe; never breaks request."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method") or "")
+        path = str(scope.get("path") or "")
+        route_start = _route_of(scope, path)
+        status_code: int | None = None
+
+        async def send_wrapper(message: MutableMapping[str, Any]) -> None:
+            nonlocal status_code
+            if message.get("type") == "http.response.start":
+                status = message.get("status")
+                if isinstance(status, int):
+                    status_code = status
+            await send(message)
+
+        _emit("http.request.start", method=method, route=route_start, path=path)
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except asyncio.CancelledError:
+            # cancellation is not swallowed; re-raise (spans closed by OTel)
+            raise
+        except Exception:
+            _safe(
+                "exception",
+                logfire.exception,
+                "http.request.error",
+                **scrub_attributes(
+                    {"method": method, "route": _route_of(scope, path), "path": path}
+                ),
+            )
+            raise
+        _emit(
+            "http.request.complete",
+            method=method,
+            route=_route_of(scope, path),
+            path=path,
+            status=status_code,
+        )
+
+
+class HttpMetricsMiddleware:
+    """Pure-ASGI HTTP metrics (Task 5). Skip non-HTTP; never swallows.
+
+    Implemented in Task 5; here as a guarded pass-through so wiring order is
+    stable. (Task 3 produces the type; Task 5 fills in instruments.)
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
