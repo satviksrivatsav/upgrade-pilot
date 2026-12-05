@@ -33,5 +33,15 @@ Per plan Task 11. **No new test** (verification task).
 - `Final: minor (deferred): test_one_active_run_per_repo` pre-existing timing flake; 609/609 on re-run. 
 - `Final: minor (deferred, pre-existing carried):` `_scrubbed`→`{}`, `_emit` scrub outside `_safe`, `http.request.complete` not on error, `RequestLogMiddleware._exc_info`, `drive.end` after `_build`, `_once` before `_safe`, `__all__` not incl tracing re-exports (PEP-562), Tasks 7/8/9/10 deferred LLM minors unchanged. (`docs/plan.md`.)
 
+## Immediate past — post-plan CORS middleware (approach A, permissive) `commits 90ccf1d..a5ab98e`
+Small change; no locked-spec change; no API contract change; no new deps; no `Settings` change; no `app.llm` change. User picked approach A ("add it, don't overcomplicate"). On `dev`.
+- **TDD RED→GREEN:** `backend/tests/api/test_cors.py` (3 tests) failing first, then `app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])` in `app.api.create_api_app`, added last = outermost app-added; no `allow_credentials`; short-circuits preflight `OPTIONS`; SSE-safe; `/health` covered; existing `add_redaction_middleware` + observability order untouched.
+- **Verify:** `uv run pytest -q` **612 passed** (609+3); `uv run ruff check .` + `uv run ruff format --check .` clean; frontend `npm test` 35/35 + `npm run build` ✓; `docs/spec.md` untouched; no secrets; no junk.
+- **Docs:** removed "No CORS middleware in v1" in `README.md`/`backend/README.md`/`frontend/README.md`; documented permissive CORS; wording on ordering corrected. (`docs/plan.md` post-plan.)
+- **Fresh-context review:** no Critical, no Important. CORS wiring/ordering/SSE/no-contract verified empirically vs parent. Minors (not blocking): my "outermost" wording too absolute — OTel/logfire wraps outside CORS; true requirement (no reorder + preflight short-circuit) holds; ordering-wording corrected in code+docs. Not added (kept simple per user): tests for no-`access-control-allow-credentials`, no-`ACAO` without Origin, SSE streaming with Origin, CORS-outermost/order regression, OpenAPI snapshot. Honest note: backend has no auth; `allow_origins=["*"]` + no credentials doesn't grant ambient authority but any visited site could cross-origin call this no-auth local API (spec §11 no-auth + §13 trust model; user chose permissive approach A).
+- **User work preserved:** pre-existing uncommitted `frontend/src/lib/api.ts` change (API_BASE default → `http://localhost:8000`) left untouched + uncommitted; NOT part of this task; note it interacts with CORS now (cross-origin default works with `*`).
+- **Completion:** `Post-plan CORS: complete (commits 90ccf1d..a5ab98e, review clean)`.
+- **Ledger commit:** appended after; no remote ops.
+
 ## Immediate next
-Plan Tasks 1–11 complete. No Task 12. Spec §1–§13 + §14 locked. No remote ops. (Fresh-context whole-branch review already clean per Tasks 9/10 + Task 11.)
+Plan Tasks 1–11 complete + post-plan CORS done. Spec §1–§13 + §14 locked. No remote ops. (Pre-existing uncommitted `frontend/src/lib/api.ts` user change remains; not ours.)
