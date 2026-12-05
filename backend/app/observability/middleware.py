@@ -12,15 +12,18 @@ only; root `RedactFilter` still scrubs.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Awaitable, Callable, MutableMapping
+import time
+from collections.abc import Awaitable, Callable, Iterator, MutableMapping, Sequence
 from typing import Any
 
 import logfire
 
-from app.observability.scrub import scrub_attributes
+from app.observability.scrub import scrub_attributes, scrub_text
+from app.observability.tracing import span
 
-__all__ = ["HttpMetricsMiddleware", "RequestLogMiddleware"]
+__all__ = ["HttpMetricsMiddleware", "RequestLogMiddleware", "subprocess_span"]
 
 logger = logging.getLogger("app.observability.middleware")
 
@@ -110,6 +113,55 @@ class RequestLogMiddleware:
             path=path,
             status=status_code,
         )
+
+
+class _SubprocessRec:
+    """Mutable handle for the subprocess exit code (set inside the `with`)."""
+
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+
+
+def _scrub_argv(argv: Sequence[str]) -> list[str]:
+    """Scrubbed argv (secret shapes redacted); never raises; env not logged."""
+    out: list[str] = []
+    for a in argv:
+        try:
+            out.append(scrub_text(str(a)))
+        except Exception:  # noqa: BLE001
+            out.append("<unscrubbed>")
+    return out
+
+
+@contextlib.contextmanager
+def subprocess_span(
+    tool: str, argv: Sequence[str], **attrs: Any
+) -> Iterator[_SubprocessRec]:
+    """Guarded `subprocess` span + `subprocess.start`/`subprocess.complete`.
+
+    Task 10 / spec §14. Scrubbed argv; records return code + duration; **no
+    env values / secrets**; `safe_subprocess_env` (caller) unchanged; never
+    raises; `asyncio.CancelledError`/`Exception` re-raised (span closed +
+    scrubbed log by `app.observability.tracing.span`).
+    """
+    rec = _SubprocessRec()
+    scrubbed_argv = _scrub_argv(argv)
+    scrubbed_attrs = _safe("scrub_attrs", scrub_attributes, attrs) or {}
+    start = time.perf_counter()
+    _emit("subprocess.start", tool=tool, argv=scrubbed_argv, **scrubbed_attrs)
+    with span("subprocess", tool=tool, argv=scrubbed_argv, **scrubbed_attrs):
+        try:
+            yield rec
+        finally:
+            duration = time.perf_counter() - start
+            _emit(
+                "subprocess.complete",
+                tool=tool,
+                argv=scrubbed_argv,
+                returncode=rec.returncode,
+                duration=duration,
+                **scrubbed_attrs,
+            )
 
 
 class HttpMetricsMiddleware:

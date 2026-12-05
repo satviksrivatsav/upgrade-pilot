@@ -18,6 +18,7 @@ __all__ = [
     "configure_observability",
     "force_flush",
     "install_fastapi_instrumentation",
+    "install_instrumentors",
     "scrub_attributes",
     "scrubbing_options",
     "shutdown",
@@ -31,9 +32,18 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
         "app.observability.setup",
         "install_fastapi_instrumentation",
     ),
+    "install_instrumentors": (
+        "app.observability.setup",
+        "install_instrumentors",
+    ),
     "shutdown": ("app.observability.setup", "shutdown"),
     "scrubbing_options": ("app.observability.scrub", "scrubbing_options"),
     "scrub_attributes": ("app.observability.scrub", "scrub_attributes"),
+    "span": ("app.observability.tracing", "span"),
+    "traced": ("app.observability.tracing", "traced"),
+    "traced_node": ("app.observability.tracing", "traced_node"),
+    "run_span": ("app.observability.tracing", "run_span"),
+    "graph_node_span": ("app.observability.tracing", "graph_node_span"),
 }
 
 

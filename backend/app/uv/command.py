@@ -31,15 +31,22 @@ def run(
     command = ["uv", *args]
     # Task 22: scope child env; strip secret-named keys, never leak secrets.
     child_env = safe_subprocess_env(env)
+    # Task 10 / spec §14: guarded subprocess step logs + span (scrubbed argv +
+    # return code + duration; no env values/secrets; `safe_subprocess_env`
+    # unchanged; instrumentation never breaks; exceptions re-raised).
+    from app.observability.middleware import subprocess_span
+
     try:
-        result = subprocess.run(
-            command,
-            cwd=str(as_worktree_path(worktree)) if worktree is not None else None,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=child_env,
-        )
+        with subprocess_span("uv", command) as _rec:
+            result = subprocess.run(
+                command,
+                cwd=str(as_worktree_path(worktree)) if worktree is not None else None,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=child_env,
+            )
+            _rec.returncode = result.returncode
     except FileNotFoundError as exc:
         raise UvError("uv executable not found on PATH") from exc
     if check and result.returncode != 0:

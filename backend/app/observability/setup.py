@@ -11,6 +11,7 @@ this module only — never stored on `Settings`/`app.state`, never logged.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -27,6 +28,7 @@ __all__ = [
     "configure_observability",
     "force_flush",
     "install_fastapi_instrumentation",
+    "install_instrumentors",
     "scrubbing_options",
     "shutdown",
 ]
@@ -133,6 +135,139 @@ def install_fastapi_instrumentation(app, settings: Settings) -> None:
         app.add_middleware(RequestLogMiddleware)
     except Exception:  # noqa: BLE001 - instrumentation never breaks startup
         _safe_log("add_middleware")
+
+
+# Task 10 / spec §14: guarded OTel instrumentors. No-op when disabled; no
+# double-instrumentation; instrumentation failure logged, never raised.
+_installed_instrumentors: set[str] = set()
+
+# native vendor instrumentors: only when the client module is importable.
+_NATIVE_INSTRUMENTORS: tuple[tuple[str, str, str], ...] = (
+    ("openai", "instrument_openai", "native_openai"),
+    ("anthropic", "instrument_anthropic", "native_anthropic"),
+    ("google.genai", "instrument_google_genai", "native_google_genai"),
+)
+
+_LANGSMITH_MIN_VERSION = "0.4.25"
+
+
+def _find_spec(module: str) -> bool:
+    """`importlib.util.find_spec`; never raises."""
+    try:
+        return importlib.util.find_spec(module) is not None
+    except Exception:  # noqa: BLE001 - instrumentation never breaks startup
+        return False
+
+
+def _once(key: str) -> bool:
+    """Mark `key` installed; return True the first time only."""
+    if key in _installed_instrumentors:
+        return False
+    _installed_instrumentors.add(key)
+    return True
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _store_engine(store: object) -> object | None:
+    """Best-effort SQLAlchemy engine off a `RunStore` (or compatible)."""
+    if store is None:
+        return None
+    for attr in ("_engine", "engine", "sync_engine"):
+        engine = getattr(store, attr, None)
+        if engine is not None:
+            return engine
+    return None
+
+
+def _version_at_least(package: str, minimum: str) -> bool:
+    try:
+        from importlib.metadata import version
+
+        from packaging.version import Version
+
+        return Version(version(package)) >= Version(minimum)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _install_langsmith_bridge() -> bool:
+    """Optional LangSmith OTel bridge; no-op unless enabled + installed.
+
+    Only when `langsmith>=0.4.25` is importable AND `LANGSMITH_TRACING=true`
+    + `LANGSMITH_OTEL_ENABLED=true` + `LANGSMITH_OTEL_ONLY=true`. LangSmith
+    reads those envs itself; nothing extra is called. There is **no**
+    `instrument_langchain` in logfire 6.1.0; the manual `app.llm` layer stays
+    authoritative. Guarded; never raises; no secrets.
+    """
+    try:
+        if os.environ.get("LANGSMITH_TRACING", "").strip().lower() != "true":
+            return False
+        if os.environ.get("LANGSMITH_OTEL_ENABLED", "").strip().lower() != "true":
+            return False
+        if os.environ.get("LANGSMITH_OTEL_ONLY", "").strip().lower() != "true":
+            return False
+        if not _find_spec("langsmith"):
+            return False
+        if not _version_at_least("langsmith", _LANGSMITH_MIN_VERSION):
+            return False
+        _once("langsmith")
+        return True
+    except Exception:  # noqa: BLE001
+        _safe_log("langsmith_bridge")
+        return False
+
+
+def install_instrumentors(app, *, store, settings) -> None:
+    """Guarded additive OTel instrumentation (Task 10 / spec §14).
+
+    `instrument_httpx()`; `instrument_sqlalchemy(engine=<store engine>)`;
+    optional `instrument_pydantic`/`instrument_system_metrics` when enabled;
+    optional native `instrument_openai`/`instrument_anthropic`/
+    `instrument_google_genai` only when `importlib.util.find_spec` finds the
+    client; optional LangSmith OTel bridge. Every call wrapped `_safe`
+    (logged, never raised); no-op when disabled; **no double-instrumentation**;
+    **no `instrument_langchain`**; manual `app.llm` layer authoritative; no
+    secrets. `app` accepted for call-site symmetry.
+    """
+    try:
+        obs = ObservabilitySettings.from_settings(settings)  # type: ignore[arg-type]
+        if not obs.enabled:
+            return
+    except Exception:  # noqa: BLE001 - never break startup
+        # fall through: still attempt guarded instrumentation? no — no-op.
+        _safe_log("instrumentors_settings")
+        return
+
+    if _once("httpx"):
+        _safe("instrument_httpx", logfire.instrument_httpx)
+
+    engine = _safe("store_engine", _store_engine, store)
+    if engine is not None and _once("sqlalchemy"):
+        _safe("instrument_sqlalchemy", logfire.instrument_sqlalchemy, engine=engine)
+
+    if _env_flag("UPGRADE_PILOT_INSTRUMENT_PYDANTIC") and _once("pydantic"):
+        _safe("instrument_pydantic", logfire.instrument_pydantic)
+
+    if _env_flag("UPGRADE_PILOT_INSTRUMENT_SYSTEM_METRICS") and _once("system_metrics"):
+        _safe("instrument_system_metrics", logfire.instrument_system_metrics)
+
+    for module, fn_name, key in _NATIVE_INSTRUMENTORS:
+        if not _find_spec(module):
+            continue
+        if not _once(key):
+            continue
+        fn = getattr(logfire, fn_name, None)
+        if fn is None:
+            continue
+        _safe(fn_name, fn)
+
+    _safe("langsmith_bridge", _install_langsmith_bridge)
 
 
 def force_flush(timeout_millis: int = 3000) -> None:

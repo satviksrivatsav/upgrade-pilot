@@ -802,6 +802,21 @@ def create_api_app(
             "observability: add HttpMetricsMiddleware failed; continuing"
         )
 
+    # Task 10 / spec §14: guarded additive OTel instrumentors (httpx +
+    # SQLAlchemy store engine + optional pydantic/system-metrics + optional
+    # native LLM clients + optional LangSmith bridge); `_safe`; no-op when
+    # disabled; no double-instrumentation; never breaks startup.
+    try:
+        from app.observability.setup import install_instrumentors
+
+        install_instrumentors(app, store=app.state.store, settings=settings)
+    except Exception:  # noqa: BLE001 - instrumentation never breaks startup
+        import logging
+
+        logging.getLogger("app.observability").error(
+            "observability: install_instrumentors failed; continuing"
+        )
+
     return app
 
 

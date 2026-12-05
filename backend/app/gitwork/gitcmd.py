@@ -38,9 +38,20 @@ def run_git(
     if verb in _FORBIDDEN_SUBCOMMANDS:
         raise GitError(f"remote operation is not allowed: git {verb}")
     command = ["git", "-C", str(cwd), *args]
-    result = subprocess.run(
-        command, capture_output=True, text=True, check=False, env=safe_subprocess_env()
-    )
+    # Task 10 / spec §14: guarded subprocess step logs + span (scrubbed argv +
+    # return code + duration; no env values/secrets; `safe_subprocess_env`
+    # unchanged; instrumentation never breaks; exceptions re-raised).
+    from app.observability.middleware import subprocess_span
+
+    with subprocess_span("git", command) as _rec:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=safe_subprocess_env(),
+        )
+        _rec.returncode = result.returncode
     if check and result.returncode != 0:
         detail = _scrub((result.stderr or result.stdout).strip())
         shown = " ".join(args)
