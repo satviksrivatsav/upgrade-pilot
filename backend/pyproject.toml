@@ -8,6 +8,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "fastapi>=0.165.0",
     "langgraph>=1.2.24",
+    "logfire[fastapi,httpx,sqlalchemy]>=6.1.0",
     "pydantic>=2.14.4",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
