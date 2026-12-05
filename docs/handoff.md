@@ -1,8 +1,14 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD (code):** `0d49deb` (ledger committed after; no remote ops; no push/merge/PR; no history rewrite).
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **609 passed**; `uv run ruff check .` + `uv run ruff format --check .` clean. Also **609 passed** with `LOGFIRE_ENABLED=false`, **609 passed** with `LOGFIRE_SEND_TO_LOGFIRE=false`, **609 passed** baseline; `tests/e2e` **5 passed**; `LOGFIRE_SEND_TO_LOGFIRE` explicit-wins verified; frontend `npm run build` ✓. No locked-contract/`app.llm`-output change; `docs/spec.md` untouched; no secrets; `.logfire/` untracked; no `.superpowers`/junk; docs only `docs/{AGENTS,spec,plan,handoff}.md` + root `.env.example`.
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD (code):** `a0cf41c` (ledger committed after; no remote ops; no push/merge/PR; no history rewrite).
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **609 passed**; `uv run ruff check .` + `uv run ruff format --check .` clean. Also **609 passed** with `LOGFIRE_ENABLED=false`, **609 passed** with `LOGFIRE_SEND_TO_LOGFIRE=false`, **609 passed** baseline; `tests/e2e` **5 passed**; `LOGFIRE_SEND_TO_LOGFIRE` explicit-wins verified; frontend `npm test` **35/35**, `npm run lint` clean, `npm run build` ✓. No locked-contract/`app.llm`-output change; `docs/spec.md` untouched; no secrets; `.logfire/` untracked; no `.superpowers`/junk; docs only `docs/{AGENTS,spec,plan,handoff}.md` + root `.env.example`.
 **Prior verified baseline:** Tasks 1–10 (609); observability package `app.observability`; pinned `logfire==6.1.0`; no `instrument_langchain`; manual `app.llm` layer authoritative; instrumentation guarded `_safe`, never breaks, `asyncio.CancelledError` not swallowed; `app.llm.factory` sole instantiator. (Full Task 1–10 detail in git history + `docs/plan.md`.)
+
+## Immediate past — frontend `src/` reorg (`a0cf41c`)
+Refactor only; no behavior/spec/contract/API change. Frontend `src/` was 14 flat files.
+- **Layout:** `src/lib/` (`api.ts`, `checks.ts`, `version.ts`), `src/components/` (`RunView.tsx`), `src/modals/` (`ConfirmationModal.tsx`), `src/tests/` (all `*.test.*`), root keeps `main.tsx`, `App.tsx`, `App.css`, `index.css`.
+- **Imports** updated in app + tests; `frontend/README.md` paths updated (`src/lib/api.ts` + layout line). Vitest `include: ['src/**/*.test.{ts,tsx}']` and tsconfig `include: ["src"]` unchanged.
+- **Verify:** `npm test` **35/35**, `npm run lint` clean, `npm run build` ✓.
 
 ## Immediate past — Task 11 (docs + `.gitignore` + `.env.example` + verification) `commits 5aa3cf2..0d49deb`
 Per plan Task 11. **No new test** (verification task).

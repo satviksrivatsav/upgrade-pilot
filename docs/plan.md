@@ -303,3 +303,18 @@ Five failure modes most likely to bite; each names its owning task and the test 
 ---
 
 **Plan saved.** Execution method to be chosen by the operator; no implementation has been performed by this planning session.
+
+---
+
+## Post-plan — frontend `src/` organization (commit `a0cf41c`)
+
+Refactor only; no behavior, spec, contract, or API change.
+
+- [x] Tests moved to `src/tests/` (`App`, `RunView`, `ConfirmationModal`, `checks`, `version`).
+- [x] Modal moved to `src/modals/ConfirmationModal.tsx`.
+- [x] Feature view `RunView.tsx` moved to `src/components/`.
+- [x] API client + pure helpers (`api.ts`, `checks.ts`, `version.ts`) moved to `src/lib/`.
+- [x] Imports + `frontend/README.md` paths updated; vitest `include: ['src/**/*.test.{ts,tsx}']` still matches; tsconfig `include: ["src"]` unchanged.
+- [x] Verify: `npm test` **35/35**, `npm run lint` clean, `npm run build` ✓ (tsc + lint + vite).
+
+**Ruling:** split `tests/`, `components/`, `modals/`, `lib/` in a 14-file tree — predictable seams for the next feature — the cost is one extra import hop, caught by `tsc`/build.
