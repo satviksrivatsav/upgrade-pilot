@@ -98,8 +98,14 @@ def build_graph(
 
     nodes = make_nodes(deps)
     graph = StateGraph(GraphState)
+    # Task 9 / spec §14: wrap each node once with `traced_node` (span +
+    # run-id correlation); compose `_timed_node` (Task 6 metric); no routing
+    # change. Instrumentation never breaks a node; `asyncio.CancelledError`
+    # re-raised.
+    from app.observability.tracing import traced_node
+
     for name, fn in nodes.items():
-        graph.add_node(name, _timed_node(name, fn))
+        graph.add_node(name, traced_node(name, _timed_node(name, fn)))
 
     graph.add_edge(START, "validate")
     graph.add_edge("validate", "baseline")

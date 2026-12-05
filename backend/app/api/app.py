@@ -865,126 +865,145 @@ async def _drive(
     from app.observability.metrics import record_run_started
 
     log_event("drive.start", run_id=run_id, kind="drive", gate=gate)
+    # Task 9 / spec §14: `run_span(run_id)` run correlation; nested spans
+    # (api -> _drive -> graph node -> llm -> provider); harvest/build spans;
+    # cancellation/error paths close spans + emit; `asyncio.CancelledError`
+    # re-raised. No behaviour change.
+    from app.observability.tracing import run_span
+
     # Task 6 fix (I1): record started + build graph INSIDE try so a `_build`
     # failure records `runs.failed` + `_active_exit`; cancellation not swallowed.
-    try:
-        record_run_started(run_id=run_id, kind="run")
-        graph = _build(
-            app,
-            run_id,
-            retry_budget=retry_budget,
-            evidence_loop_budget=evidence_loop_budget,
-            toggles=toggles or CheckToggles(),
-        )
-        config = {"configurable": {"thread_id": run_id}}
-        if resume is not _UNSET:
-            arg: Any = Command(resume=resume)
-        else:
-            arg = initial or {}
-        result = await graph.ainvoke(arg, config=config)
-        result = result if isinstance(result, dict) else {}
-
-        await _harvest(app, run_id, result)
-
-        intr = result.get("__interrupt__")
-        if intr:
-            payload = getattr(intr[0], "value", None) or {}
-            gate_name = payload.get("gate") if isinstance(payload, dict) else None
-            app.state.interrupts[run_id] = payload
-            await store.append_event(
+    async with run_span(run_id, kind="run"):
+        try:
+            record_run_started(run_id=run_id, kind="run")
+            graph = _build(
+                app,
                 run_id,
-                "gate.requested",
-                {"gate": gate_name, "payload": _jsonable(payload)},
+                retry_budget=retry_budget,
+                evidence_loop_budget=evidence_loop_budget,
+                toggles=toggles or CheckToggles(),
             )
+            config = {"configurable": {"thread_id": run_id}}
+            if resume is not _UNSET:
+                arg: Any = Command(resume=resume)
+            else:
+                arg = initial or {}
+            result = await graph.ainvoke(arg, config=config)
+            result = result if isinstance(result, dict) else {}
+
+            await _harvest(app, run_id, result)
+
+            intr = result.get("__interrupt__")
+            if intr:
+                payload = getattr(intr[0], "value", None) or {}
+                gate_name = payload.get("gate") if isinstance(payload, dict) else None
+                app.state.interrupts[run_id] = payload
+                await store.append_event(
+                    run_id,
+                    "gate.requested",
+                    {"gate": gate_name, "payload": _jsonable(payload)},
+                )
+                await store.append_event(
+                    run_id, str(gate_name or "gate"), _jsonable(payload)
+                )
+                _publish(app, run_id, "gate.requested", {"gate": gate_name})
+                log_event(
+                    "gate.requested",
+                    run_id=run_id,
+                    gate=gate_name,
+                    kind="gate",
+                    status="awaiting_approval",
+                )
+                # gate.requested metric is recorded in app.gates.request_gate;
+                # no terminal here, run stays active across the gate.
+                return  # awaiting approval; no terminal status; lock held
+
+            status_raw = result.get("status")
+            if isinstance(status_raw, RunStatus):
+                status = status_raw
+            elif status_raw:
+                status = RunStatus(status_raw)
+            else:
+                status = RunStatus.NEEDS_MANUAL_REVIEW  # never silently green
+            err = result.get("error")
+            await store.update_status(run_id, status, err, release_lock=True)
             await store.append_event(
-                run_id, str(gate_name or "gate"), _jsonable(payload)
+                run_id, "run.completed", {"status": status.value, "error": err}
             )
-            _publish(app, run_id, "gate.requested", {"gate": gate_name})
-            log_event(
-                "gate.requested",
-                run_id=run_id,
-                gate=gate_name,
-                kind="gate",
-                status="awaiting_approval",
+            _publish(app, run_id, "run.completed", {"status": status.value})
+            from app.observability.metrics import (
+                record_run_cancelled,
+                record_run_completed,
             )
-            # gate.requested metric is recorded in app.gates.request_gate;
-            # no terminal here, run stays active across the gate.
-            return  # awaiting approval; no terminal status; lock held
 
-        status_raw = result.get("status")
-        if isinstance(status_raw, RunStatus):
-            status = status_raw
-        elif status_raw:
-            status = RunStatus(status_raw)
-        else:
-            status = RunStatus.NEEDS_MANUAL_REVIEW  # never silently green
-        err = result.get("error")
-        await store.update_status(run_id, status, err, release_lock=True)
-        await store.append_event(
-            run_id, "run.completed", {"status": status.value, "error": err}
-        )
-        _publish(app, run_id, "run.completed", {"status": status.value})
-        from app.observability.metrics import (
-            record_run_cancelled,
-            record_run_completed,
-        )
-
-        if status is RunStatus.CANCELLED:
+            if status is RunStatus.CANCELLED:
+                log_event(
+                    "run.cancelled", run_id=run_id, kind="cancelled", status="cancelled"
+                )
+                record_run_cancelled(
+                    run_id=run_id, kind="cancelled", status="cancelled"
+                )
+            else:
+                log_event(
+                    "run.completed", run_id=run_id, kind="run", status=status.value
+                )
+                record_run_completed(run_id=run_id, kind="run", status=status.value)
+        except asyncio.CancelledError:
+            # cancellation handled by cancel endpoint; don't silently mark success
+            # cancellation path still emits + closes spans; CancelledError re-raised
             log_event(
                 "run.cancelled", run_id=run_id, kind="cancelled", status="cancelled"
             )
+            from app.observability.metrics import record_run_cancelled
+
             record_run_cancelled(run_id=run_id, kind="cancelled", status="cancelled")
-        else:
-            log_event("run.completed", run_id=run_id, kind="run", status=status.value)
-            record_run_completed(run_id=run_id, kind="run", status=status.value)
-    except asyncio.CancelledError:
-        # cancellation handled by cancel endpoint; don't silently mark success
-        # cancellation path still emits + closes spans; CancelledError re-raised
-        log_event("run.cancelled", run_id=run_id, kind="cancelled", status="cancelled")
-        from app.observability.metrics import record_run_cancelled
+            raise
+        except Exception as exc:  # noqa: BLE001 - surfaced, never silent
+            from app.llm.scrub import scrub_secrets
 
-        record_run_cancelled(run_id=run_id, kind="cancelled", status="cancelled")
-        raise
-    except Exception as exc:  # noqa: BLE001 - surfaced, never silent
-        from app.llm.scrub import scrub_secrets
+            msg = scrub_secrets(str(exc))  # M7/I2: no secrets/SQL leak in run.error
+            await store.update_status(run_id, RunStatus.ERROR, msg, release_lock=True)
+            await store.append_event(run_id, "run.error", {"error": msg})
+            _publish(app, run_id, "run.error", {"error": msg})
+            log_event(
+                "run.error", run_id=run_id, kind="error", status="error", error=msg
+            )
+            _safe_exception_run(run_id, msg)
+            from app.observability.metrics import record_run_failed
 
-        msg = scrub_secrets(str(exc))  # M7/I2: no secrets/SQL leak in run.error
-        await store.update_status(run_id, RunStatus.ERROR, msg, release_lock=True)
-        await store.append_event(run_id, "run.error", {"error": msg})
-        _publish(app, run_id, "run.error", {"error": msg})
-        log_event("run.error", run_id=run_id, kind="error", status="error", error=msg)
-        _safe_exception_run(run_id, msg)
-        from app.observability.metrics import record_run_failed
-
-        record_run_failed(run_id=run_id, kind="error", status="error")
-    finally:
-        app.state.tasks.pop(run_id, None)
-        log_event("drive.end", run_id=run_id, kind="drive")
+            record_run_failed(run_id=run_id, kind="error", status="error")
+        finally:
+            app.state.tasks.pop(run_id, None)
+            log_event("drive.end", run_id=run_id, kind="drive")
 
 
 async def _harvest(app: FastAPI, run_id: str, result: dict[str, Any]) -> None:
     """Persist graph `events` to the event store (append-only)."""
     store: RunStore = app.state.store
     log_event("harvest", run_id=run_id, kind="harvest")
-    events = result.get("events") or []
-    for ev in events:
-        if isinstance(ev, dict):
-            kind = str(ev.get("node", "node"))
-            await store.append_event(run_id, kind, ev)
-            _publish(app, run_id, kind, ev)
-    # persist terminal report checkpoint
-    if result.get("current_node") == "report" or result.get("status"):
-        await store.save_checkpoint(
-            run_id,
-            "report",
-            {
-                "status": _status_value(result.get("status")),
-                "report_path": result.get("report_path"),
-                "evidence_path": result.get("evidence_path"),
-                "patch_path": result.get("patch_path"),
-                "artifacts": result.get("artifacts", {}),
-            },
-        )
+    # Task 9 / spec §14: `harvest` span (nested under `_drive` run span).
+    from app.observability.tracing import span
+
+    with span("harvest", run_id=run_id, kind="harvest"):
+        events = result.get("events") or []
+        for ev in events:
+            if isinstance(ev, dict):
+                kind = str(ev.get("node", "node"))
+                await store.append_event(run_id, kind, ev)
+                _publish(app, run_id, kind, ev)
+        # persist terminal report checkpoint
+        if result.get("current_node") == "report" or result.get("status"):
+            await store.save_checkpoint(
+                run_id,
+                "report",
+                {
+                    "status": _status_value(result.get("status")),
+                    "report_path": result.get("report_path"),
+                    "evidence_path": result.get("evidence_path"),
+                    "patch_path": result.get("patch_path"),
+                    "artifacts": result.get("artifacts", {}),
+                },
+            )
 
 
 def _build(
@@ -997,42 +1016,46 @@ def _build(
 ) -> Any:
     store = app.state.store
     log_event("build", run_id=run_id, kind="build")
-    artifacts_root = app.state.artifacts_root
-    if app.state.graph_factory is not None:
-        return app.state.graph_factory(
+    # Task 9 / spec §14: `build` span (nested under `_drive` run span).
+    from app.observability.tracing import span
+
+    with span("build", run_id=run_id, kind="build"):
+        artifacts_root = app.state.artifacts_root
+        if app.state.graph_factory is not None:
+            return app.state.graph_factory(
+                store=store,
+                run_id=run_id,
+                retry_budget=retry_budget,
+                evidence_loop_budget=evidence_loop_budget,
+                c_strict=bool(toggles.c_strict),
+                add_tests=bool(toggles.add_tests),
+                artifacts_root=str(artifacts_root),
+                checkpointer=app.state.checkpointer,
+                settings=app.state.settings,
+            )
+        from app.artifacts import Artifacts
+        from app.artifacts_out import emit_artifacts
+        from app.graph import build_graph
+
+        art = Artifacts(root=artifacts_root)
+
+        def emit(worktree: Any, **kw: Any) -> Any:
+            kw.setdefault("artifacts_root", str(artifacts_root))
+            kw.setdefault("artifacts", art)
+            kw.setdefault("c_strict", bool(toggles.c_strict))
+            kw.setdefault("add_tests", bool(toggles.add_tests))
+            return emit_artifacts(worktree, **kw)
+
+        return build_graph(
+            emit_fn=emit,
             store=store,
-            run_id=run_id,
+            settings=app.state.settings,
             retry_budget=retry_budget,
             evidence_loop_budget=evidence_loop_budget,
             c_strict=bool(toggles.c_strict),
             add_tests=bool(toggles.add_tests),
-            artifacts_root=str(artifacts_root),
             checkpointer=app.state.checkpointer,
-            settings=app.state.settings,
         )
-    from app.artifacts import Artifacts
-    from app.artifacts_out import emit_artifacts
-    from app.graph import build_graph
-
-    art = Artifacts(root=artifacts_root)
-
-    def emit(worktree: Any, **kw: Any) -> Any:
-        kw.setdefault("artifacts_root", str(artifacts_root))
-        kw.setdefault("artifacts", art)
-        kw.setdefault("c_strict", bool(toggles.c_strict))
-        kw.setdefault("add_tests", bool(toggles.add_tests))
-        return emit_artifacts(worktree, **kw)
-
-    return build_graph(
-        emit_fn=emit,
-        store=store,
-        settings=app.state.settings,
-        retry_budget=retry_budget,
-        evidence_loop_budget=evidence_loop_budget,
-        c_strict=bool(toggles.c_strict),
-        add_tests=bool(toggles.add_tests),
-        checkpointer=app.state.checkpointer,
-    )
 
 
 def _jsonable(obj: Any) -> Any:
