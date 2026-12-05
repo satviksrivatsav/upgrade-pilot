@@ -1,7 +1,7 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `a9e2119`
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **522 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`.
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `84abd88`
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **523 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`.
 
 ## Immediate past — Task 2: Configure-once, scrubbing, logging handler, offline no-op
 
@@ -30,7 +30,7 @@
 
 **Task 3** (base `a73a402`; commit `8cae31c`): created `backend/app/observability/middleware.py` — `RequestLogMiddleware` (pure ASGI; `http.request.start`/`http.request.complete` method/route/status; `logfire.exception`+re-raise; skip non-http/WebSocket; SSE-safe non-buffering; `_safe`; scrubbed); `HttpMetricsMiddleware` (guarded pass-through; filled in Task 5). Added `setup.install_fastapi_instrumentation(app, settings)` (`configure_observability` first idempotent; `_safe logfire.instrument_fastapi(capture_headers=False, excluded_urls="openapi.json,docs,redoc")`; `app.add_middleware(RequestLogMiddleware)`; `/health` NOT excluded; existing `add_redaction_middleware(app)` untouched/not reordered; `_safe`). Wired in `create_api_app` before `return app`. Modified `app/api/app.py`,`app/main.py`. `app.observability` re-export. Tests `tests/observability/test_fastapi_instrumentation.py`. RED->GREEN. **506 passed.**
 
-**Task 4** (base `8cae31c`; commit `a9e2119`): created `backend/app/observability/api.py` — `log_event(name, /, *, level="info", **attrs)` (literal msg_template, never f-string; scrubbed; `_safe`; levels info/warn/error/exception resolving `logfire.*` at call time); `api_span(route)`; `observe_endpoint(route)` async decorator (`functools.wraps`; `logfire.span("api.<route>")`; `api.request.start`; success `api.request.complete` status=ok; `asyncio.CancelledError`->`api.request.cancelled`+re-raise; `Exception`->scrubbed `logfire.exception` `_exc_info=False`+`api.request.failed`+re-raise; span closed `_safe_close` without raw exception; guarded); step helpers `drive_span`/`drive_log`/`harvest_log`/`build_log`. Applied `@observe_endpoint` to EVERY route incl `/health`. Semantic events: `run.lock.acquired`/`run.lock.rejected`, `run.created`, `drive.start`/`drive.end`, `harvest`, `build`, `gate.requested`, `gate.resumed`, `approval.persisted`, `pre_existing.abort`/`pre_existing.proceed`, `run.cancel`, `run.cancelled`, `run.error`, `run.completed`, `retry.retrigger`, `artifacts.served`, `sse.open`/`sse.replay`/`sse.live`/`sse.close`, `health`. `_drive` `asyncio.CancelledError` re-raised + `run.cancelled`; `run.error` scrubbed `_safe_exception_run`. No behaviour change. Modified `app/api/app.py`,`app/main.py`. Tests `tests/observability/test_api_logging.py`. RED->GREEN. **522 passed.**
+**Task 4** (base `8cae31c`; commit `a9e2119`): created `backend/app/observability/api.py` — `log_event(name, /, *, level="info", **attrs)` (literal msg_template, never f-string; scrubbed; `_safe`; levels info/warn/error/exception resolving `logfire.*` at call time); `api_span(route)`; `observe_endpoint(route)` async decorator (`functools.wraps`; `logfire.span("api.<route>")`; `api.request.start`; success `api.request.complete` status=ok; `asyncio.CancelledError`->`api.request.cancelled`+re-raise; `Exception`->scrubbed `logfire.exception` `_exc_info=False`+`api.request.failed`+re-raise; span closed `_safe_close` without raw exception; guarded); step helpers `drive_span`/`drive_log`/`harvest_log`/`build_log`. Applied `@observe_endpoint` to EVERY route incl `/health`. Semantic events: `run.lock.acquired`/`run.lock.rejected`, `run.created`, `drive.start`/`drive.end`, `harvest`, `build`, `gate.requested`, `gate.resumed`, `approval.persisted`, `pre_existing.abort`/`pre_existing.proceed`, `run.cancel`, `run.cancelled`, `run.error`, `run.completed`, `retry.retrigger`, `artifacts.served`, `sse.open`/`sse.replay`/`sse.live`/`sse.close`, `health`. `_drive` `asyncio.CancelledError` re-raised + `run.cancelled`; `run.error` scrubbed `_safe_exception_run`. No behaviour change. Modified `app/api/app.py`,`app/main.py`. Tests `tests/observability/test_api_logging.py`. RED->GREEN. **523 passed.**
 
 ## Immediate next — Task 5: HTTP metrics
 
@@ -44,3 +44,19 @@ Per `docs/plan.md` Task 5. `metrics.py`; `HttpMetricsMiddleware` fill; `upgrade_
 - **No append_event changes; no behaviour change.** `_drive` `asyncio.CancelledError` re-raised; `_drive` still records `run.error` without re-raise (existing). `PRE_EXISTING_GATE="pre_existing"`. `scrub_attributes`.
 - **Repo bans `.superpowers`/per-task files**; ledger = `docs/plan.md`+`docs/handoff.md`. Transient scratch `/tmp/opencode`.
 - **Subagent review** dispatched (fresh reviewer, model `opencode/seaglass-alpha-free`); no `.superpowers`.
+
+## Completion
+
+- `Task 3: complete (commits a73a402..8cae31c, review clean)`
+- `Task 4: complete (commits 8cae31c..a9e2119, review clean)` (post-review fix `84abd88`: `_safe_exception_run` no silent swallow -> `_safe_log`; test `test_safe_exception_run_not_silent` RED->GREEN; suite 523/523; ruff+format clean)
+- `Final review: fresh subagent reviewer (model `opencode/seaglass-alpha-free`); Spec Compliance COMPLIANT; no Critical; one Important fixed; Minor deferred below.`
+
+## Deferred minors (review)
+
+- `_scrubbed` silent fallback `-> {}` (`app.observability.api`); could `_safe_log`. scrub_attributes is pure/non-raising for our inputs.
+- `_emit` scrub outside `_safe`; `http.request.start` emitted before `try`. Could wrap whole emission. scrub can't raise for these inputs.
+- `http.request.complete` not emitted on `http.request.error`/`CancelledError` in `RequestLogMiddleware`. Requirement only mandates `logfire.exception`+re-raise; `http.request.start/complete` happy-path + `http.request.error`. (Task5/9 may revisit.)
+- `RequestLogMiddleware` `logfire.exception` `_exc_info=True` vs `_exc_info=False` elsewhere; relies on `ScrubbingOptions`+`RedactFilter`. Consider `_exc_info=False`.
+- `logfire.span(f"api.{route}",...)` f-string; not a log message, `route` static. Safe.
+- `drive.end` not emitted if `_build` raises (`_build` called before `try`; original `_drive` already had `_build` before `try`; no behaviour change; `_build` can't fail due to guarded `log_event`). Could move `_build` inside `try`.
+- `logfire[fastapi,httpx,sqlalchemy]>=6.1.0` + `uv.lock logfire==6.1.0` (installed 6.1.0); plan says `>=6.1.0`, pinned locked. Task-1, not this diff. Confirm `uv lock --check`.
