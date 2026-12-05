@@ -484,3 +484,215 @@ def record_graph_node(
     _safe(
         "graph.node.duration", _record, _graph_node_duration(), float(duration), bounded
     )
+
+
+# --- Task 7/8: LLM metrics --------------------------------------------------
+LLM_CALLS = "upgrade_pilot.llm.calls"
+LLM_ERRORS = "upgrade_pilot.llm.errors"
+LLM_RETRIES = "upgrade_pilot.llm.retries"
+LLM_FALLBACKS = "upgrade_pilot.llm.fallbacks"
+LLM_STRUCTURED = "upgrade_pilot.llm.structured"
+LLM_DURATION = "upgrade_pilot.llm.duration"
+LLM_TOKENS_INPUT = "upgrade_pilot.llm.tokens.input"
+LLM_TOKENS_OUTPUT = "upgrade_pilot.llm.tokens.output"
+LLM_TOKENS_TOTAL = "upgrade_pilot.llm.tokens.total"
+GEN_AI_TOKEN_USAGE = "gen_ai.client.token.usage"
+GEN_AI_OPERATION_DURATION = "gen_ai.client.operation.duration"
+
+# LLM low-cardinality attribute keys (spec §14 Task 8). Never run_id/raw text.
+GEN_AI_SYSTEM = "gen_ai.system"
+GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
+LLM_AGENT = "llm.agent"
+LLM_OPERATION = "llm.operation"
+ATTR_LLM_STRUCTURED = "llm.structured"
+GEN_AI_TOKEN_TYPE = "gen_ai.token.type"
+LLM_ATTRS = frozenset(
+    {
+        GEN_AI_SYSTEM,
+        GEN_AI_REQUEST_MODEL,
+        LLM_AGENT,
+        LLM_OPERATION,
+        ATTR_LLM_STRUCTURED,
+        ERROR_TYPE,
+    }
+)
+GEN_AI_METRIC_ATTRS = frozenset(
+    {
+        GEN_AI_SYSTEM,
+        GEN_AI_REQUEST_MODEL,
+        LLM_AGENT,
+        LLM_OPERATION,
+        GEN_AI_TOKEN_TYPE,
+        ERROR_TYPE,
+    }
+)
+
+_llm_calls_counter: Any = None
+_llm_errors_counter: Any = None
+_llm_retries_counter: Any = None
+_llm_fallbacks_counter: Any = None
+_llm_structured_counter: Any = None
+_llm_duration_histogram: Any = None
+_llm_tokens_input_counter: Any = None
+_llm_tokens_output_counter: Any = None
+_llm_tokens_total_counter: Any = None
+_gen_ai_token_usage_histogram: Any = None
+_gen_ai_operation_duration_histogram: Any = None
+
+
+def _lazy(name: str, slot: str, kind: str = "counter", unit: str = ""):
+    globals_slot = slot
+    if globals().get(globals_slot) is None:
+        factory = _counter if kind == "counter" else _histogram
+        args = (name,) if kind == "counter" else (name, unit)
+        globals()[globals_slot] = _safe("metric_" + kind, factory, *args)
+    return globals().get(globals_slot)
+
+
+def record_llm_call(
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    agent: str | None = None,
+    operation: str | None = None,
+    structured: bool = False,
+    status: str = "ok",
+    error_type: str | None = None,
+    duration: float = 0.0,
+    retries: int = 0,
+    fallback: bool = False,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    total_tokens: int | None = None,
+    **_drop: Any,  # e.g. run_id / prompt / completion -> never recorded
+) -> None:
+    """Record LLM metrics at span close (Task 8). Low-cardinality only.
+
+    `upgrade_pilot.llm.calls`, `.errors`, `.retries`, `.fallbacks`,
+    `.structured`, `.duration`, `.tokens.input`, `.tokens.output`,
+    `.tokens.total`; OTel `gen_ai.client.token.usage`,
+    `gen_ai.client.operation.duration`. Unknown tokens are NOT counted.
+    Never `run_id`/raw text. Guarded `_safe`; never raises.
+    """
+    attrs = _bounded(
+        {
+            GEN_AI_SYSTEM: provider or "unknown",
+            GEN_AI_REQUEST_MODEL: model or "unknown",
+            LLM_AGENT: agent or "unknown",
+            LLM_OPERATION: operation or "unknown",
+            ATTR_LLM_STRUCTURED: bool(structured),
+        },
+        LLM_ATTRS,
+    )
+    err_attrs = dict(attrs)
+    if error_type:
+        err_attrs[ERROR_TYPE] = str(error_type)
+
+    # calls
+    _safe("llm.calls", _add, _lazy(LLM_CALLS, "_llm_calls_counter"), 1, attrs)
+    # duration
+    dur = max(0.0, float(duration))
+    _safe(
+        "llm.duration",
+        _record,
+        _lazy(LLM_DURATION, "_llm_duration_histogram", "histogram", "s"),
+        dur,
+        attrs,
+    )
+    _safe(
+        "gen_ai.operation.duration",
+        _record,
+        _lazy(
+            GEN_AI_OPERATION_DURATION,
+            "_gen_ai_operation_duration_histogram",
+            "histogram",
+            "s",
+        ),
+        dur,
+        _bounded(err_attrs, GEN_AI_METRIC_ATTRS),
+    )
+    # errors
+    if status == "error" or error_type:
+        _safe(
+            "llm.errors", _add, _lazy(LLM_ERRORS, "_llm_errors_counter"), 1, err_attrs
+        )
+    # retries
+    if retries and int(retries) > 0:
+        _safe(
+            "llm.retries",
+            _add,
+            _lazy(LLM_RETRIES, "_llm_retries_counter"),
+            int(retries),
+            attrs,
+        )
+    # fallbacks
+    if fallback:
+        _safe(
+            "llm.fallbacks",
+            _add,
+            _lazy(LLM_FALLBACKS, "_llm_fallbacks_counter"),
+            1,
+            attrs,
+        )
+    # structured
+    if structured:
+        _safe(
+            "llm.structured",
+            _add,
+            _lazy(LLM_STRUCTURED, "_llm_structured_counter"),
+            1,
+            attrs,
+        )
+
+    # token usage (skip unknown; never fabricated 0)
+    token_attrs = _bounded(
+        {k: attrs[k] for k in attrs if k != ATTR_LLM_STRUCTURED}, GEN_AI_METRIC_ATTRS
+    )
+    if input_tokens is not None:
+        _safe(
+            "llm.tokens.input",
+            _add,
+            _lazy(LLM_TOKENS_INPUT, "_llm_tokens_input_counter"),
+            int(input_tokens),
+            attrs,
+        )
+        _safe(
+            "gen_ai.token.usage.input",
+            _record,
+            _lazy(
+                GEN_AI_TOKEN_USAGE,
+                "_gen_ai_token_usage_histogram",
+                "histogram",
+                "token",
+            ),
+            int(input_tokens),
+            {**token_attrs, GEN_AI_TOKEN_TYPE: "input"},
+        )
+    if output_tokens is not None:
+        _safe(
+            "llm.tokens.output",
+            _add,
+            _lazy(LLM_TOKENS_OUTPUT, "_llm_tokens_output_counter"),
+            int(output_tokens),
+            attrs,
+        )
+        _safe(
+            "gen_ai.token.usage.output",
+            _record,
+            _lazy(
+                GEN_AI_TOKEN_USAGE,
+                "_gen_ai_token_usage_histogram",
+                "histogram",
+                "token",
+            ),
+            int(output_tokens),
+            {**token_attrs, GEN_AI_TOKEN_TYPE: "output"},
+        )
+    if total_tokens is not None:
+        _safe(
+            "llm.tokens.total",
+            _add,
+            _lazy(LLM_TOKENS_TOTAL, "_llm_tokens_total_counter"),
+            int(total_tokens),
+            attrs,
+        )
