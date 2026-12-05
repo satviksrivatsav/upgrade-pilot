@@ -128,6 +128,8 @@ async def structured(
     base_delay: float = 0.5,
     sleep: Any = None,
     secrets: Sequence[str] | None = None,  # known secrets to scrub from logs
+    callbacks: Any = None,  # forwarded as config={"callbacks": callbacks}
+    observer: Any = None,  # retry_async observer; default identical
     **kwargs: Any,
 ) -> Any:
     """Structured output parsed into ``output_schema``.
@@ -136,7 +138,9 @@ async def structured(
     On custom endpoints `method="function_calling"`/`"json_mode"` (not strict
     `json_schema`). Retry w/ backoff + token cap. No model identity leakage;
     no secrets in output. Scrubbed messages are passed through; secrets are
-    never added.
+    never added. Optional ``callbacks`` + ``observer`` default ``None``;
+    guarded observability span per call + per retry attempt + per structured
+    (spec §14 Task 7); no output change.
     """
     known_secrets = list(secrets or [])
     if isinstance(messages, str):
@@ -164,15 +168,67 @@ async def structured(
     invoke_kwargs: dict[str, Any] = dict(kwargs)
     if max_tokens is not None:
         invoke_kwargs["max_tokens"] = max_tokens
+    invoke_config: dict[str, Any] = {}
+    if callbacks is not None:
+        invoke_config["callbacks"] = callbacks
 
     retries = 3 if max_retries is None else max_retries
 
-    async def _invoke() -> Any:
-        return await runnable.ainvoke(msgs, **invoke_kwargs)
+    # guarded lazy observability hooks; on import failure log + continue
+    try:
+        from app.observability.llm import trace_llm_call, trace_retry_attempt
+    except Exception:
+        import logging
 
-    result = await retry_async(
-        _invoke, max_retries=retries, base_delay=base_delay, sleep=sleep
-    )
+        logging.getLogger("app.llm.structured").exception(
+            "app.observability.llm unavailable; continuing without LLM spans"
+        )
+        trace_llm_call = None  # type: ignore[assignment]
+        trace_retry_attempt = None  # type: ignore[assignment]
+
+    async def _do(span: Any) -> Any:
+        attempts = 0
+
+        async def _invoke() -> Any:
+            nonlocal attempts
+            n = attempts
+            attempts += 1
+            if invoke_config:
+                ainvoke_kwargs = {**invoke_kwargs, "config": invoke_config}
+            else:
+                ainvoke_kwargs = invoke_kwargs
+            if trace_retry_attempt is not None:
+                async with trace_retry_attempt(n, operation="structured", model=model):
+                    return await runnable.ainvoke(msgs, **ainvoke_kwargs)
+            return await runnable.ainvoke(msgs, **ainvoke_kwargs)
+
+        result = await retry_async(
+            _invoke,
+            max_retries=retries,
+            base_delay=base_delay,
+            sleep=sleep,
+            observer=observer,
+        )
+        if span is not None:
+            span.set_retry_count(max(0, attempts - 1))
+        return result
+
+    if trace_llm_call is None:
+        result = await _do(None)
+    else:
+        async with trace_llm_call(
+            operation="structured",
+            model=model,
+            structured=True,
+            structured_method=chosen,
+            schema=output_schema,
+            max_tokens=max_tokens,
+            message_count=len(msgs),
+            prompt_messages=msgs,
+            secrets=known_secrets,
+        ) as span:
+            result = await _do(span)
+
     return _scrub_obj(
         result, known_secrets, model=model
     )  # #2 scrub + identity + re-validate
