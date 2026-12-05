@@ -538,6 +538,16 @@ def create_api_app(
                 decision=decision,
                 kind="pre_existing",
             )
+            # Task 6 fix (I3): pre-existing `gate.resumed` + `pre_existing` metric
+            # exactly-once; guarded `_safe`. (app.gates.record_approval not used
+            # on this path.)
+            from app.observability.metrics import (
+                record_gate_resumed,
+                record_pre_existing,
+            )
+
+            record_gate_resumed(gate=PRE_EXISTING_GATE, decision=decision, kind="gate")
+            record_pre_existing(decision=decision, kind="pre_existing")
             log_event(
                 "gate.resumed",
                 run_id=run_id,
@@ -570,7 +580,8 @@ def create_api_app(
         reason = (req.reason if req else "") or "cancelled by user"
         # cancel any in-flight task
         t = app.state.tasks.pop(run_id, None)
-        if t is not None and not t.done():
+        in_flight = t is not None and not t.done()
+        if in_flight:
             t.cancel()
         app.state.interrupts.pop(run_id, None)
         # no artifacts on cancel; release lock
@@ -581,6 +592,12 @@ def create_api_app(
         await store.append_event(run_id, "run.cancelled", {"reason": reason})
         _publish(app, run_id, "run.cancelled", {"reason": reason})
         log_event("run.cancelled", run_id=run_id, kind="cancelled", status="cancelled")
+        # Task 6 fix (I5): cancel-at-gate / no in-flight `_drive`. `_ACTIVE_RUNS`
+        # guard avoids double-count when `_drive` `CancelledError` also records.
+        if not in_flight:
+            from app.observability.metrics import record_run_cancelled
+
+            record_run_cancelled(run_id=run_id, kind="cancelled", status="cancelled")
         return {"run_id": run_id, "status": "cancelled", "reason": reason}
 
     @app.post("/runs/{run_id}/retry")
@@ -847,17 +864,19 @@ async def _drive(
     # in-process bookkeeping only; guarded; no behaviour change).
     from app.observability.metrics import record_run_started
 
-    record_run_started(run_id=run_id, kind="run")
     log_event("drive.start", run_id=run_id, kind="drive", gate=gate)
-    graph = _build(
-        app,
-        run_id,
-        retry_budget=retry_budget,
-        evidence_loop_budget=evidence_loop_budget,
-        toggles=toggles or CheckToggles(),
-    )
-    config = {"configurable": {"thread_id": run_id}}
+    # Task 6 fix (I1): record started + build graph INSIDE try so a `_build`
+    # failure records `runs.failed` + `_active_exit`; cancellation not swallowed.
     try:
+        record_run_started(run_id=run_id, kind="run")
+        graph = _build(
+            app,
+            run_id,
+            retry_budget=retry_budget,
+            evidence_loop_budget=evidence_loop_budget,
+            toggles=toggles or CheckToggles(),
+        )
+        config = {"configurable": {"thread_id": run_id}}
         if resume is not _UNSET:
             arg: Any = Command(resume=resume)
         else:

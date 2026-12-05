@@ -178,7 +178,7 @@ def _gauge(name: str, unit: str = ""):
 def _requests():
     global _requests_counter
     if _requests_counter is None:
-        _requests_counter = _counter(HTTP_REQUESTS)
+        _requests_counter = _safe("metric_counter", _counter, HTTP_REQUESTS)
     return _requests_counter
 
 
@@ -410,6 +410,8 @@ def _active_exit(run_id: str | None) -> None:
     if not run_id or run_id not in _ACTIVE_RUNS:
         return
     _ACTIVE_RUNS.discard(run_id)
+    # drain started bookkeeping on terminal; avoids unbounded growth + allows retry re-count
+    _STARTED_RUNS.discard(run_id)
     record_run_active(-1)
 
 

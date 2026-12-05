@@ -1,7 +1,7 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `31caf71`
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **542 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12.)
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `(Tasks 5 & 6 + final-review fixes; see `git rev-parse --short HEAD`)`
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **547 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
 
 ## Immediate past — Tasks 5 & 6 (observability metrics)
 
@@ -24,15 +24,14 @@
 ## Rulings made (Tasks 5 & 6)
 - **`logfire` metric API verified pinned `logfire==6.1.0`**: `metric_counter/metric_histogram/metric_gauge`, `Counter.add(amount, attributes=...)`, `Histogram.record`, `Gauge.set`; **capfire `capfire.get_collected_metrics()`**: metric dicts have `data.data_points` (not top-level `data_points`); **`logfire.force_flush()` drains/resets aggregation** — read metrics via `capfire.get_collected_metrics()`; filter `upgrade_pilot.*` (FastAPI `instrument_fastapi` adds its own `http.server.*`/`http.*`). Cost if wrong: test reads empty; no app effect.
 - **OTel Gauge is absolute `set`, not `add`**: `record_run_active(delta)` adjusts internal `_active_count`, `gauge.set(max(0,count))`. `_ACTIVE_RUNS` set for membership. Cost if wrong: gauge drift; guarded + `_active_exit` no-op when not active.
-- **Gate.requested recorded in `app.gates.request_gate`**; **gate.resumed + pre-existing in `app.gates.record_approval`** (single point; `approve`/`reject` both funnel; api pre-existing uses `record_approval`). `_drive` `__interrupt__` does NOT re-record gate.requested (avoid double). No `record_run_cancelled` in `cancel_run` endpoint (avoid double with `_drive` `CancelledError`); active-at-gate cancel-at-gate edge noted deferred. Cost if wrong: duplicate/under count on edge.
+- **Gate.requested recorded once in `app.gates.request_gate`**; **gate.resumed + pre-existing exactly-once** (Task-6 I3 fix): `record_gate_resumed`/`record_pre_existing` in `app.gates.approve`/`reject` (`_emit_resumed`) AND `app.api.post_pre_existing`, **not** in `app.gates.record_approval`, so `app.api`→`approve`+`_drive`→`app.gates.record_approval` can't double-count; `_drive` `__interrupt__` does NOT re-record gate.requested; `app.gates.record_approval` no longer records gate/pre-existing metrics. Cost if wrong: duplicate/missed on edge.
 - **Retry classification bounded** `passed|migration_caused|not_retryable`; **verification classification bounded** `migration_caused|originals_modified|none`. `status` `passed/failed`/`ok`. Cost if wrong: metric label mismatch; no app effect.
 - **Pre-existing `record_pre_existing`**: `abort`→`.abort`, `proceed`→`.proceed`. `PRE_EXISTING_GATE` from `app.gates.decisions`. Cost if wrong: wrong counter.
-- **`_drive` `_STARTED_RUNS`**: started once per `run_id`; active stays across gate; no active decrement on `__interrupt__`. Cost if wrong: active leak on cancel-at-gate (see deferred).
+- **`_drive` `_STARTED_RUNS`**: started once per `run_id`; active stays across gate; no active decrement on `__interrupt__`; `_active_exit` discards `_STARTED_RUNS` on terminal (drains; no unbounded growth; retry re-counts). Cost if wrong: active leak.
 - **Per-node timing `upgrade_pilot.graph.node.duration`** added `_timed_node`; `status` `ok|error|cancelled`; `kind`=node name; `asyncio.CancelledError` re-raised. Compatible with later Task 9 `traced_node`. No routing change. Cost if wrong: noisy metric; no app effect.
-- **Repo bans `.superpowers`**: ledger = `docs/plan.md` + `docs/handoff.md`. No `_safe_metric` wrapper added; `record_*` already guarded `_safe`. No silent `except: pass` (ruff S110); `_safe` logs scrubbed. Cost if wrong: extra log line; no app effect.
+- **Repo bans `.superpowers`**: ledger = `docs/plan.md` + `docs/handoff.md`. No `_safe_metric` wrapper added; `record_*` already guarded `_safe`. No silent `except: pass` (ruff S110); `_safe` logs. **`_safe` airtight**: instrument creation (`_requests`, Task-6 `_*`) inside `_safe`; `_timed_node` `finally` + `_app`; `asyncio.CancelledError` never swallowed (`BaseException`). Cost if wrong: log line; no app effect.
 
 ## Deferred minors
-- **cancel-at-gate active decrement**: `cancel_run` on a run parked at a gate (no in-flight `_drive`, already returned) does not `_active_exit`; `runs.cancelled` recorded by `_drive` only. `test_active_runs_gauge_returns_to_zero` covers terminal `_drive`. Could call `record_run_cancelled` in `cancel_run` + `_ACTIVE_RUNS` guard (no double) in a later pass. Not changed (keep Task 6 additive).
 - **Task 9 `traced_node`**: `_timed_node` currently wraps nodes for metrics; Task 9 should compose `traced_node(name, _timed_node(...))` or fold timing into `traced`. No conflict.
 - Carried from Tasks 3/4 (unchanged): `_scrubbed` silent `->{}`, `_emit` scrub outside `_safe`, `http.request.complete` not on error, `RequestLogMiddleware` `_exc_info`, `drive.end` after `_build`, etc.
 

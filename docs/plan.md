@@ -168,11 +168,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: `logfire.metric_counter` / `metric_histogram` / `metric_gauge`.
 - Produces: instruments `upgrade_pilot.http.server.requests`, `.duration`, `.errors`, `.in_flight`; `record_http_request(method, route, status, duration, error_type=None)`; `HttpMetricsMiddleware`.
 
-- [x] **{k}: Write the failing test** `test_http_metrics.py`: `test_request_counter_histogram_error_gauge` (drive a request through `TestClient`, assert instruments record); `test_http_route_uses_template_not_raw_path` (path with an id labels the route template, not the raw path); `test_metric_attributes_are_low_cardinality` (only `http.request.method`, `http.route`, `http.response.status_code`, `error.type`); `test_error_path_records_error_type`.
-- [x] **{k}: Run** → FAIL.
-- [x] **{k}: Implement** lazy instrument creation in `metrics.py` (created after Logfire is configured; cached module-level). `HttpMetricsMiddleware` (pure ASGI) measures duration with `time.perf_counter`, reads the matched template from `scope["route"].path` (fallback `"unmatched"`), increments `.requests`, records `.duration`, increments `.errors` on 5xx/exception, and adjusts `.in_flight` around the call; never swallows exceptions. Add the middleware in `create_api_app` guarded by `_safe`.
-- [x] **{k}: Run** → PASS (inspect via `capfire` and, where metrics are not exported there, a local `InMemoryMetricReader`; verify names against pinned `logfire`); `uv run ruff check`.
-- [x] **{k}: Commit** locally; update ledger.
+- [x] **Step 1: Write the failing test** `test_http_metrics.py`: `test_request_counter_histogram_error_gauge` (drive a request through `TestClient`, assert instruments record); `test_http_route_uses_template_not_raw_path` (path with an id labels the route template, not the raw path); `test_metric_attributes_are_low_cardinality` (only `http.request.method`, `http.route`, `http.response.status_code`, `error.type`); `test_error_path_records_error_type`.
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** lazy instrument creation in `metrics.py` (created after Logfire is configured; cached module-level). `HttpMetricsMiddleware` (pure ASGI) measures duration with `time.perf_counter`, reads the matched template from `scope["route"].path` (fallback `"unmatched"`), increments `.requests`, records `.duration`, increments `.errors` on 5xx/exception, and adjusts `.in_flight` around the call; never swallows exceptions. Add the middleware in `create_api_app` guarded by `_safe`.
+- [x] **Step 4: Run** → PASS (inspect via `capfire` and, where metrics are not exported there, a local `InMemoryMetricReader`; verify names against pinned `logfire`); `uv run ruff check`.
+- [x] **Step 5: Commit** locally; update ledger.
 
 **Ruling:** route template + bounded attrs — prevents unbounded metric cardinality from raw paths — the cost of a wrong label is metric bloat, caught by `test_http_route_uses_template_not_raw_path`.
 
@@ -186,11 +186,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: Task 5 metric infrastructure; `app.gates`, `app.retry`, `app.verification`, `app.graph` events.
 - Produces: `upgrade_pilot.runs.started`, `upgrade_pilot.runs.completed`, `upgrade_pilot.runs.failed`, `upgrade_pilot.runs.cancelled`, `upgrade_pilot.runs.active`; `upgrade_pilot.gate.requested`, `upgrade_pilot.gate.resumed`; `upgrade_pilot.pre_existing.abort`, `upgrade_pilot.pre_existing.proceed`; `upgrade_pilot.retry.attempt`; `upgrade_pilot.verification.result`; recorders `record_run_started`, `record_run_completed`, `record_run_failed`, `record_run_cancelled`, `record_run_active(delta)`, `record_gate_requested`, `record_gate_resumed`, `record_pre_existing`, `record_retry_attempt`, `record_verification`.
 
-- [x] **{k}: Write the failing test** `test_run_metrics.py`: `test_run_lifecycle_metrics` (start→gate→complete); `test_active_runs_gauge_returns_to_zero`; `test_gate_and_pre_existing_metrics`; `test_retry_and_verification_metrics`; `test_cancel_and_error_paths_recorded`; `test_metric_attributes_exclude_run_id_and_raw_text`.
-- [x] **{k}: Run** → FAIL.
-- [x] **{k}: Implement** recorders in `metrics.py` (low-cardinality only: `status`, `gate`, `decision`, `kind`, `classification`; never `run_id`, never raw error text). Hook additively and guarded: `_drive` records started/completed/failed/cancelled + active gauge; `app.gates.approve/reject/record_approval` record gate/pre-existing; `app.retry` records attempts; `app.verification.verify` records result; `app.graph` node wrappers (Task 9) record per-node timing. Use an in-process `set[run_id]` only for gauge bookkeeping (not a metric attribute). No behaviour change.
-- [x] **{k}: Run** → PASS; existing gates/retry/verification/graph tests still pass; `uv run ruff check`.
-- [x] **{k}: Commit** locally; update ledger.
+- [x] **Step 1: Write the failing test** `test_run_metrics.py`: `test_run_lifecycle_metrics` (start→gate→complete); `test_active_runs_gauge_returns_to_zero`; `test_gate_and_pre_existing_metrics`; `test_retry_and_verification_metrics`; `test_cancel_and_error_paths_recorded`; `test_metric_attributes_exclude_run_id_and_raw_text`.
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** recorders in `metrics.py` (low-cardinality only: `status`, `gate`, `decision`, `kind`, `classification`; never `run_id`, never raw error text). Hook additively and guarded: `_drive` records started/completed/failed/cancelled + active gauge; `app.gates.approve/reject/record_approval` record gate/pre-existing; `app.retry` records attempts; `app.verification.verify` records result; `app.graph` node wrappers (Task 9) record per-node timing. Use an in-process `set[run_id]` only for gauge bookkeeping (not a metric attribute). No behaviour change.
+- [x] **Step 4: Run** → PASS; existing gates/retry/verification/graph tests still pass; `uv run ruff check`.
+- [x] **Step 5: Commit** locally; update ledger.
 
 **Ruling:** emit metrics at the `app.api`/module boundaries instead of deep rewrites — keeps behaviour untouched and correlation in one place — the cost is a missed edge metric, caught by the lifecycle/edge tests.
 

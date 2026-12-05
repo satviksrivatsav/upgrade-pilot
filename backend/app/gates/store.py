@@ -95,16 +95,16 @@ async def record_approval(
     if rec is not None and run_id:
         data = model.model_dump(mode="json")
         await rec(run_id, data)
-    # Task 6 / spec §14: gate.resumed + pre-existing metrics (guarded; bounded).
-    from app.observability.metrics import (
-        record_gate_resumed,
-        record_pre_existing,
-    )
+    return model
+
+
+def _emit_resumed(model: Approval) -> None:
+    """Task 6: `gate.resumed` + `pre_existing` exactly-once; guarded `_safe`."""
+    from app.observability.metrics import record_gate_resumed, record_pre_existing
 
     record_gate_resumed(gate=model.gate, decision=model.decision, kind="gate")
     if model.gate == PRE_EXISTING_GATE:
         record_pre_existing(decision=model.decision, kind="pre_existing")
-    return model
 
 
 async def approve(
@@ -131,7 +131,9 @@ async def approve(
         timestamp=timestamp or _now(),
         notes=notes or "",
     )
-    return await record_approval(store, _run_id_of(run), approval)
+    result = await record_approval(store, _run_id_of(run), approval)
+    _emit_resumed(result)
+    return result
 
 
 async def reject(
@@ -158,7 +160,9 @@ async def reject(
         timestamp=timestamp or _now(),
         notes=notes or "",
     )
-    return await record_approval(store, _run_id_of(run), approval)
+    result = await record_approval(store, _run_id_of(run), approval)
+    _emit_resumed(result)
+    return result
 
 
 __all__ = ["approve", "record_approval", "reject", "request_gate"]

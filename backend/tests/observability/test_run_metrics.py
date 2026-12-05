@@ -324,3 +324,91 @@ def test_metric_recorders_never_raise(monkeypatch, capfire) -> None:
     metrics.record_retry_attempt(kind="x")
     metrics.record_verification(status="ok")
     metrics.record_graph_node("n", 0.1)
+
+
+# --- final-review fixes ------------------------------------------------------
+async def test_build_failure_records_failed_and_active_zero(
+    tmp_path, monkeypatch, capfire
+) -> None:
+    app, store = await _mkapp(
+        tmp_path, monkeypatch, {"status": RunStatus.SUCCESS, "events": []}
+    )
+
+    def _boom(**kw):
+        raise RuntimeError("build failed")
+
+    app.state.graph_factory = _boom
+    await _run(store)
+    await _drive(app, "r1", initial={"run_id": "r1"})  # not re-raised; recorded
+    names = _names(capfire)
+    assert RUNS_FAILED in names
+    assert metrics._active_count == 0
+    assert not metrics._ACTIVE_RUNS
+    assert not metrics._STARTED_RUNS
+
+
+async def test_started_drained_and_retry_recounts(
+    tmp_path, monkeypatch, capfire
+) -> None:
+    app, store = await _mkapp(
+        tmp_path, monkeypatch, {"status": RunStatus.SUCCESS, "events": []}
+    )
+    await _run(store)
+    await _drive(app, "r1", initial={"run_id": "r1"})
+    assert metrics._active_count == 0
+    assert "r1" not in metrics._STARTED_RUNS
+    assert "r1" not in metrics._ACTIVE_RUNS
+    # retry: same run_id re-driven -> started re-counted
+    await _drive(app, "r1", initial={"run_id": "r1"})
+    started = _metric(capfire, RUNS_STARTED)
+    assert started is not None and _sum(started) == 2
+    assert metrics._active_count == 0
+
+
+def test_gate_resumed_recorded_exactly_once(tmp_path, capfire) -> None:
+    import asyncio as _aio
+
+    from app.gates import approve
+
+    store = RunStore(":memory:")
+
+    async def _go():
+        await store.init()
+        await store.create_run(
+            "/tmp/repo", "dep", "1.0", "2.0", Direction.UPGRADE, run_id="r1"
+        )
+        await approve("r1", "gate1", store=store, user="u")
+
+    _aio.run(_go())
+    m = _metric(capfire, GATE_RESUMED)
+    assert m is not None and _sum(m) == 1
+
+
+async def test_cancel_at_gate_records_cancelled_and_active_zero(
+    tmp_path, monkeypatch, capfire
+) -> None:
+    from fastapi.testclient import TestClient
+
+    intr = SimpleNamespace(value={"gate": "gate1"})
+    app, store = await _mkapp(tmp_path, monkeypatch, {"__interrupt__": [intr]})
+    await _run(store)
+    await _drive(app, "r1", initial={"run_id": "r1"})
+    assert metrics._active_count == 1  # parked at gate
+    r = TestClient(app).post("/runs/r1/cancel", json={"reason": "x"})
+    assert r.status_code == 200
+    names = _names(capfire)
+    assert RUNS_CANCELLED in names
+    assert metrics._active_count == 0
+
+
+def test_instrument_creation_failure_never_raises(monkeypatch, capfire) -> None:
+    # I4: `_requests` instrument creation inside `_safe`; no raise; no silent
+    def _boom(*a, **k):
+        raise RuntimeError("metric ctor down")
+
+    monkeypatch.setattr(metrics, "_counter", _boom)
+    monkeypatch.setattr(metrics, "_requests_counter", None)
+    monkeypatch.setattr(metrics, "_safe_log", lambda *a, **k: None)
+    metrics.record_http_request("GET", "/x", 200, 0.01)  # no raise
+    metrics.record_run_started(run_id="r", kind="run")  # no raise
+    metrics.record_graph_node("n", 0.1, status="ok")  # no raise
