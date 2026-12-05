@@ -1,7 +1,7 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `9bfe75f`
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **547 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `90b00e3`
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **576 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
 
 ## Immediate past — Tasks 5 & 6 (observability metrics)
 
@@ -20,6 +20,19 @@
 - Hooked additively + guarded `_safe`/`_app` `_drive` (started/completed/failed/cancelled + active; `asyncio.CancelledError` not swallowed + re-raised + metric; `run.error` no raw secret); `app.gates.request_gate`→`record_gate_requested`; `app.gates.record_approval`→`record_gate_resumed` + `record_pre_existing` (pre-existing `abort`/`proceed`, incl `approve`/`reject` on `PRE_EXISTING_GATE`); `app.retry.RetryController`→`record_retry_attempt`; `app.verification.verify`→`record_verification`; `app.graph` `_timed_node` wrapper→`record_graph_node` (no routing change). **No behaviour change.**
 **Modified:** `app/api/app.py`, `app/gates/store.py`, `app/retry/controller.py`, `app/verification/engineer.py`, `app/graph/graph.py`, `app/observability/metrics.py`.
 **Test** `tests/observability/test_run_metrics.py`. **No locked-contract change.**
+
+## Immediate past — Tasks 7 & 8 (LLM observability + LLM metrics)
+
+### Task 7: LLM observability (provider-agnostic spans) (`commits 7fd0781..50b9e81`)
+**Created `backend/app/observability/llm.py`.** `trace_llm_call(...)` async CM (+ sync `trace_llm_call_sync`) → `LLMSpan`; one span per LLM call; `trace_retry_attempt(...)` child span per retry attempt; one `llm.structured`; `llm.fallback`; `LangChainLogfireCallbackHandler(BaseCallbackHandler)` (opt-in LangChain-native; manual layer authoritative); `extract_token_usage(message)->dict[str,int|str]`. `gen_ai.*`+`llm.*`: `gen_ai.system`, `gen_ai.request.model`, `gen_ai.operation.name`, `llm.operation`, `llm.agent`, `llm.structured`, `llm.structured_method`, `llm.schema`, `gen_ai.request.max_tokens`, `gen_ai.request.temperature`, `llm.message_count`, `llm.fallback`, `llm.retries`, `run_id`, `gen_ai.usage.{input,output,total}_tokens`, `llm.status`, `error.type`, `llm.duration_ms`; token usage `"unknown"` when absent (never fabricated). Payload capture opt-in scrubbed default off (`UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS`; `gen_ai.prompt`/`gen_ai.completion`; `scrub`/`scrub_messages`/`scrub_secrets`; known `scrub_secrets`). **No secrets/BYOK/`LOGFIRE_TOKEN`.** Guarded `_safe`, never raises; `asyncio.CancelledError` not swallowed. No `app.llm` output change; no vendor import; `app.llm.factory` sole instantiator.
+- **Modify** `app.llm.provider` `complete`/`complete_sync`, `app.llm.structured.structured`: guarded lazy hooks (`logging.exception` on import failure, continue); optional `callbacks=None`→`config={"callbacks":callbacks}` (merge); optional `observer=None`. `app.llm.retry.retry_async` optional `observer=None` (`attempt_started`/`attempt_failed`/`attempt_succeeded`, guarded; default identical). No locked-contract change.
+- **Test** `tests/observability/test_llm_observability.py` (22).
+
+### Task 8: LLM metrics (`commits 50b9e81..90b00e3`)
+Recorded from `app.observability.llm` at span close via **`app.observability.metrics.record_llm_call`** (Task 5 infra; lazy cached; `_safe`; `_bounded`; no `run_id`/raw text; `_drop`).
+- `upgrade_pilot.llm.calls`, `.errors`, `.retries`, `.fallbacks`, `.structured`, `.duration`, `.tokens.input`, `.tokens.output`, `.tokens.total`; OTel `gen_ai.client.token.usage`, `gen_ai.client.operation.duration`.
+- low-cardinality ONLY `gen_ai.system`, `gen_ai.request.model`, `llm.agent`, `llm.operation`, `llm.structured`, `error.type`, `gen_ai.token.type`; **unknown tokens NOT counted**; `gen_ai.token.type`=input/output for token usage.
+- **Test** `tests/observability/test_llm_metrics.py` (7).
 
 ## Rulings made (Tasks 5 & 6)
 - **`logfire` metric API verified pinned `logfire==6.1.0`**: `metric_counter/metric_histogram/metric_gauge`, `Counter.add(amount, attributes=...)`, `Histogram.record`, `Gauge.set`; **capfire `capfire.get_collected_metrics()`**: metric dicts have `data.data_points` (not top-level `data_points`); **`logfire.force_flush()` drains/resets aggregation** — read metrics via `capfire.get_collected_metrics()`; filter `upgrade_pilot.*` (FastAPI `instrument_fastapi` adds its own `http.server.*`/`http.*`). Cost if wrong: test reads empty; no app effect.
@@ -40,4 +53,9 @@
 - `Task 6: complete (commits 8222cfc..9bfe75f, review clean)`
 
 ## Immediate next
-Per `docs/plan.md`, **Task 7: LLM observability** (`app.observability.llm`, `app.llm` guarded hooks). Reuse Task 5/6 metric infra; `record_llm_call` etc. No locked-contract change. Update `docs/plan.md`+`docs/handoff.md` after.
+Per `docs/plan.md`, **Task 9: LangGraph pipeline spans + run correlation** (`app.observability.tracing`, `traced_node`, `run_span`; wrap nodes in `build_graph`, `_drive` `run_span`; compose `_timed_node` per Task 6 note). No locked-contract change. Update `docs/plan.md`+`docs/handoff.md` after.
+
+## Completion
+- `Task 7: complete (commits 7fd0781..50b9e81, review clean)`
+- `Task 8: complete (commits 50b9e81..90b00e3, review clean)`
+- Final review: self-review + full suite (576) + ruff check/format clean; no locked-contract/`app.llm`-output change.
