@@ -81,8 +81,8 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```bash
 cd frontend
 npm install
-# point at the backend; default '' = same origin (no CORS middleware in v1;
-# use a reverse proxy / same-origin serving or a dev proxy)
+# point at the backend; default '' = same origin; backend CORS middleware
+# allows any origin, so cross-origin dev also works (no reverse proxy needed)
 VITE_API_BASE=http://127.0.0.1:8000 npm run dev   # http://localhost:5173
 ```
 

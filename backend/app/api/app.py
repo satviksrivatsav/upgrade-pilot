@@ -12,6 +12,7 @@ from typing import Any
 
 import logfire
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
@@ -816,6 +817,16 @@ def create_api_app(
         logging.getLogger("app.observability").error(
             "observability: install_instrumentors failed; continuing"
         )
+
+    # CORS: permissive — any origin, any method/header; no credentials.
+    # Added last => outermost; short-circuits preflight OPTIONS; SSE-safe;
+    # does not reorder existing redaction/observability middleware.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     return app
 

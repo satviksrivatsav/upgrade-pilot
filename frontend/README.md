@@ -20,7 +20,7 @@ Backend: `cd ../backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8
 
 ### API base
 
-`VITE_API_BASE` — backend origin; trailing `/` trimmed; **default `''` = same origin**. No CORS middleware in backend v1 → serve same-origin / reverse proxy / dev proxy, or set `VITE_API_BASE`. (Scaffold has no Vite dev proxy configured.) `src/lib/api.ts` `API_BASE`.
+`VITE_API_BASE` — backend origin; trailing `/` trimmed; **default `''` = same origin**. Backend has permissive CORS middleware (any origin, no credentials), so cross-origin `VITE_API_BASE` works; same-origin / reverse proxy also still works. `src/lib/api.ts` `API_BASE`.
 
 ---
 
