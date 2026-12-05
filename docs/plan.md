@@ -92,11 +92,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: existing `backend.app` package layout.
 - Produces: importable `app.observability`; pinned `logfire` dependency; no runtime side effects on import.
 
-- [ ] **Step 1: Write the failing test** `backend/tests/observability/test_skeleton.py`: `test_import_observability_package` imports `app.observability`; `test_import_logfire` imports `logfire` and asserts `hasattr(logfire, "configure")`; `test_disabled_is_noop` asserts importing the package emits no telemetry and opens no network connection.
-- [ ] **Step 2: Run** `cd backend && uv run pytest tests/observability/test_skeleton.py -v` → FAIL (`logfire`/package missing).
-- [ ] **Step 3: Implement** add `logfire[fastapi,httpx,sqlalchemy]>=6.1.0` to `backend/pyproject.toml` dependencies (extras match `instrument_fastapi`/`instrument_httpx`/`instrument_sqlalchemy`; no invented major-version cap; verify the latest 6.x resolves on Python 3.15). Run `uv lock` then `uv sync`. Create `backend/app/observability/__init__.py` that only defines `__all__` and lazy accessors; do not configure Logfire at import.
-- [ ] **Step 4: Run** the test → PASS; `uv run ruff check app/observability tests/observability`.
-- [ ] **Step 5: Commit** locally (`feat: add logfire dependency and observability package skeleton`); update ledger.
+- [x] **Step 1: Write the failing test** `backend/tests/observability/test_skeleton.py`: `test_import_observability_package` imports `app.observability`; `test_import_logfire` imports `logfire` and asserts `hasattr(logfire, "configure")`; `test_disabled_is_noop` asserts importing the package emits no telemetry and opens no network connection.
+- [x] **Step 2: Run** `cd backend && uv run pytest tests/observability/test_skeleton.py -v` → FAIL (`logfire`/package missing).
+- [x] **Step 3: Implement** add `logfire[fastapi,httpx,sqlalchemy]>=6.1.0` to `backend/pyproject.toml` dependencies (extras match `instrument_fastapi`/`instrument_httpx`/`instrument_sqlalchemy`; no invented major-version cap; verify the latest 6.x resolves on Python 3.15). Run `uv lock` then `uv sync`. Create `backend/app/observability/__init__.py` that only defines `__all__` and lazy accessors; do not configure Logfire at import.
+- [x] **Step 4: Run** the test → PASS; `uv run ruff check app/observability tests/observability`.
+- [x] **Step 5: Commit** locally (`feat: add logfire dependency and observability package skeleton`); update ledger.
 
 **Ruling:** `logfire[fastapi,httpx,sqlalchemy]>=6.1.0` — these extras are the ones whose instrumentors Tasks 3/10 call, keeping optional weight down — the cost of a wrong floor is a resolver/import failure, caught by `uv lock` + the import test.
 
