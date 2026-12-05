@@ -102,3 +102,10 @@ Review base commit had `0e33ca1` + `90b00e3` already applied; `record_llm_call` 
 
 ## Immediate next
 Per `docs/plan.md`, **Task 11: docs + `.gitignore` + `.env.example` + verification.** No locked-contract change.
+
+## Final review (fresh-context subagent)
+Reviewed `HEAD~3..HEAD`. **No Critical. No Important.** Locked contracts intact; purely additive + guarded; `asyncio.CancelledError` re-raised; pinned `logfire==6.1.0` names verified; `pytest` 609 + `ruff check` + `ruff format --check` green; no junk/`.superpowers`. `Task 9/10 complete ... review clean`.
+- `Final: minor (deferred): _emit scrubs attrs outside _safe` [`middleware._emit` `scrub_attributes(attrs)` before `_safe`; guarded in practice + pre-scrubbed subprocess attrs; consider scrub inside `_safe`.]
+- `Final: minor (deferred): _once marks installed before _safe` [`failed instrument_* not re-attempted; no double-instrumentation still holds; nothing silent.`]
+- `Final: minor (deferred): app.observability __all__ not incl. tracing re-exports` [`from app.observability import span works via PEP-562 __getattr__; `import *` unaffected need; not a locked contract.`]
+- `Final: minor (deferred→fixed): docs/plan.md Task9/10 checkboxes` [`[x] marked; rulings present.`]

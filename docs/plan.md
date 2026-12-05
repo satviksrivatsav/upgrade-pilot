@@ -242,11 +242,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: `app.graph.build_graph`, `app.api._drive`/`_harvest`.
 - Produces: `span(name, **attrs)` sync/async context manager; `traced(name, **attrs)` decorator (sync + async, `functools.wraps`); `graph_node_span(node_name, state)`; `traced_node(name, fn)`; `run_span(run_id, **attrs)`.
 
-- [ ] **Step 1: Write the failing test** `test_tracing.py`: `test_graph_nodes_emit_spans`; `test_run_id_correlation_on_nested_spans`; `test_interrupt_gate_span`; `test_cancel_path_closes_span_and_propagates` (`asyncio.CancelledError` not swallowed); `test_error_path_logs_exception_and_reraises`; `test_nested_span_hierarchy` (api → `_drive` → graph node → llm).
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** `tracing.py` with `logfire.span`; `traced` logs `logfire.exception` + re-raises for `Exception`, logs cancellation + re-raises `asyncio.CancelledError` (never swallow), and sets `run_id` from state when available. In `build_graph`, wrap each node once: `graph.add_node(name, traced_node(name, fn))` (no routing/edge change). In `_drive`, wrap with `run_span(run_id)`; log `harvest`/`build` spans. No contract change.
-- [ ] **Step 4: Run** → PASS; existing graph/e2e tests still pass; `uv run ruff check`.
-- [ ] **Step 5: Commit** locally; update ledger.
+- [x] **Step 1: Write the failing test** `test_tracing.py`: `test_graph_nodes_emit_spans`; `test_run_id_correlation_on_nested_spans`; `test_interrupt_gate_span`; `test_cancel_path_closes_span_and_propagates` (`asyncio.CancelledError` not swallowed); `test_error_path_logs_exception_and_reraises`; `test_nested_span_hierarchy` (api → `_drive` → graph node → llm).
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** `tracing.py` with `logfire.span`; `traced` logs `logfire.exception` + re-raises for `Exception`, logs cancellation + re-raises `asyncio.CancelledError` (never swallow), and sets `run_id` from state when available. In `build_graph`, wrap each node once: `graph.add_node(name, traced_node(name, fn))` (no routing/edge change). In `_drive`, wrap with `run_span(run_id)`; log `harvest`/`build` spans. No contract change.
+- [x] **Step 4: Run** → PASS; existing graph/e2e tests still pass; `uv run ruff check`.
+- [x] **Step 5: Commit** locally; update ledger.
 
 **Ruling:** wrap nodes at registration rather than editing every node — one correlation point, zero routing change — the cost of a wrong wrapper is a lost span, caught by the nested-hierarchy test.
 
@@ -260,11 +260,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: `logfire.instrument_httpx`, `instrument_sqlalchemy`, optional `instrument_pydantic`, `instrument_system_metrics`, optional `instrument_openai`/`instrument_anthropic`/`instrument_google_genai`; `app.secrets.safe_subprocess_env`.
 - Produces: `install_instrumentors(app, *, store, settings) -> None`; guarded `_safe` wrapper; subprocess step logs; optional LangSmith OTel bridge (no-op unless enabled and installed).
 
-- [ ] **Step 1: Write the failing test** `test_instrumentors.py`: `test_httpx_instrumented`; `test_sqlalchemy_instrumented` (pass the `RunStore` engine); `test_optional_instrumentors_guarded_when_missing` (missing module → logged, not raised); `test_no_double_instrumentation` (second install is a no-op); `test_subprocess_logs_steps_without_env_secrets` (uv/git log command + duration + return code, never sanitized env values); `test_native_instrumentors_only_when_clients_exist`.
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** `install_instrumentors`: call `logfire.instrument_httpx()`; `logfire.instrument_sqlalchemy(engine=<store engine>)`; optionally `instrument_pydantic`/`instrument_system_metrics` when enabled; optionally native `instrument_openai`/`instrument_anthropic`/`instrument_google_genai` only when `importlib.util.find_spec` finds the client, each guarded and marked installed to avoid double-instrument. Optional LangSmith bridge: only when `langsmith>=0.4.25` is installed and `LANGSMITH_TRACING=true` + `LANGSMITH_OTEL_ENABLED=true` + `LANGSMITH_OTEL_ONLY=true`; otherwise no-op. **There is no `instrument_langchain` in `logfire` 6.1.0** — LangChain flows through LangSmith OTel or our manual layer; the manual `app.llm` layer is authoritative. Add guarded `log_event`/`logfire.span` around `gitcmd.run_git` and `uv.command.run` recording argv/return code/duration (scrubbed; `safe_subprocess_env` unchanged). Wrap every call in `_safe` so failure is logged, never raised.
-- [ ] **Step 4: Run** → PASS; `uv run ruff check`.
-- [ ] **Step 5: Commit** locally; update ledger.
+- [x] **Step 1: Write the failing test** `test_instrumentors.py`: `test_httpx_instrumented`; `test_sqlalchemy_instrumented` (pass the `RunStore` engine); `test_optional_instrumentors_guarded_when_missing` (missing module → logged, not raised); `test_no_double_instrumentation` (second install is a no-op); `test_subprocess_logs_steps_without_env_secrets` (uv/git log command + duration + return code, never sanitized env values); `test_native_instrumentors_only_when_clients_exist`.
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** `install_instrumentors`: call `logfire.instrument_httpx()`; `logfire.instrument_sqlalchemy(engine=<store engine>)`; optionally `instrument_pydantic`/`instrument_system_metrics` when enabled; optionally native `instrument_openai`/`instrument_anthropic`/`instrument_google_genai` only when `importlib.util.find_spec` finds the client, each guarded and marked installed to avoid double-instrument. Optional LangSmith bridge: only when `langsmith>=0.4.25` is installed and `LANGSMITH_TRACING=true` + `LANGSMITH_OTEL_ENABLED=true` + `LANGSMITH_OTEL_ONLY=true`; otherwise no-op. **There is no `instrument_langchain` in `logfire` 6.1.0** — LangChain flows through LangSmith OTel or our manual layer; the manual `app.llm` layer is authoritative. Add guarded `log_event`/`logfire.span` around `gitcmd.run_git` and `uv.command.run` recording argv/return code/duration (scrubbed; `safe_subprocess_env` unchanged). Wrap every call in `_safe` so failure is logged, never raised.
+- [x] **Step 4: Run** → PASS; `uv run ruff check`.
+- [x] **Step 5: Commit** locally; update ledger.
 
 **Ruling:** instrumentors are guarded and optional; the manual LLM layer stays authoritative — avoids duplicate/partial vendor instrumentation and dependency creep — the cost is a missing framework span when a client is absent, caught by the guarded/no-double tests.
 
