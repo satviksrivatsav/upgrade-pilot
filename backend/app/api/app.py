@@ -819,7 +819,8 @@ def create_api_app(
         )
 
     # CORS: permissive — any origin, any method/header; no credentials.
-    # Added last => outermost; short-circuits preflight OPTIONS; SSE-safe;
+    # Added last => outermost app-added middleware (OTel/logfire wraps outside
+    # when instrumentation is on); short-circuits preflight OPTIONS; SSE-safe;
     # does not reorder existing redaction/observability middleware.
     app.add_middleware(
         CORSMiddleware,

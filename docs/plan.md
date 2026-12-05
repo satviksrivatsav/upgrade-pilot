@@ -318,3 +318,17 @@ Refactor only; no behavior, spec, contract, or API change.
 - [x] Verify: `npm test` **35/35**, `npm run lint` clean, `npm run build` ✓ (tsc + lint + vite).
 
 **Ruling:** split `tests/`, `components/`, `modals/`, `lib/` in a 14-file tree — predictable seams for the next feature — the cost is one extra import hop, caught by `tsc`/build.
+
+---
+
+## Post-plan — CORS middleware (approach A: permissive)
+
+Small change; **no locked-spec change; no API contract change; no new deps; no `Settings` change; no `app.llm` change.** User chose approach A ("add it, don't overcomplicate"). Commit `1079483` on `dev`; base `90ccf1d`.
+
+- [x] **TDD RED→GREEN:** `backend/tests/api/test_cors.py` (3 tests: simple cross-origin `GET /health` → `Access-Control-Allow-Origin: *` + body intact; preflight `OPTIONS` w/ `Origin` + `Access-Control-Request-Method: POST` + `Access-Control-Request-Headers` → `200`, allow-origin `*`, `POST` in allow-methods, requested headers mirrored; no-`Origin` request unaffected) failing first, then implemented.
+- [x] **Implement:** `app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])` (`fastapi.middleware.cors`, Starlette 1.10.0; no `allow_credentials` → `false`) in `create_api_app`, **added last = outermost app-added** (OTel/logfire `OpenTelemetryMiddleware` wraps outside when instrumentation is on; no reordering; preflight never reaches inner app); short-circuits preflight `OPTIONS`; SSE-safe; `/health` (added by `app.main`) covered; **existing `add_redaction_middleware` + observability `RequestLogMiddleware`/`HttpMetricsMiddleware`/instrumentation order untouched**.
+- [x] **Verify:** `uv run pytest -q` **612 passed** (609 + 3); `uv run ruff check .` + `uv run ruff format --check .` clean; frontend `npm test` **35/35** + `npm run build` ✓; `docs/spec.md` untouched.
+- [x] **Docs:** removed "No CORS middleware in v1" in `README.md`, `backend/README.md`, `frontend/README.md`; documented permissive CORS + no credentials; kept `VITE_API_BASE`/same-origin note.
+- [x] **Hygiene:** no secrets in diff; no new junk; user's pre-existing uncommitted `frontend/src/lib/api.ts` change left untouched + uncommitted.
+
+**Ruling:** approach A (permissive `*`, no env/`Settings`, no credentials) — simplest; requested by user — **trade-off:** any origin can call this no-auth local API (spec §11 no-auth + §13 trust model already accept; no cookies/credentials so browser sends nothing ambient) — **cost if wrong:** narrow to an origin allowlist later (was approach B) — preflight tests would catch.

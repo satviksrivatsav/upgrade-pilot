@@ -16,7 +16,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 # GET /health -> {"status":"healthy"}; OpenAPI /docs
 ```
 
-`app.main.create_app` builds `app.api.create_api_app(settings=...)`, adds `/health`, `app.title="Upgrade Pilot v1.0.0"`, `app.state.settings`. Run from `backend/`. **CORS middleware** added (`fastapi.middleware.cors.CORSMiddleware`, permissive: `allow_origins=["*"]`, `allow_methods=["*"]`, `allow_headers=["*"]`, no credentials; added last = outermost; short-circuits preflight `OPTIONS`; SSE-safe; doesn't reorder redaction/observability middleware; same-origin / proxy still works; frontend `VITE_API_BASE`).
+`app.main.create_app` builds `app.api.create_api_app(settings=...)`, adds `/health`, `app.title="Upgrade Pilot v1.0.0"`, `app.state.settings`. Run from `backend/`. **CORS middleware** added (`fastapi.middleware.cors.CORSMiddleware`, permissive: `allow_origins=["*"]`, `allow_methods=["*"]`, `allow_headers=["*"]`, no credentials; added last = outermost app-added (OTel/logfire wraps outside when enabled); short-circuits preflight `OPTIONS`; SSE-safe; doesn't reorder redaction/observability middleware; same-origin / proxy still works; frontend `VITE_API_BASE`).
 
 ### Optional native LLM providers
 
