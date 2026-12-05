@@ -115,8 +115,12 @@ class RequestLogMiddleware:
 class HttpMetricsMiddleware:
     """Pure-ASGI HTTP metrics (Task 5). Skip non-HTTP; never swallows.
 
-    Implemented in Task 5; here as a guarded pass-through so wiring order is
-    stable. (Task 3 produces the type; Task 5 fills in instruments.)
+    Measures duration with `time.perf_counter`, reads the matched template
+    from `scope["route"].path` (fallback `"unmatched"`), increments
+    `upgrade_pilot.http.server.requests`, records `.duration`, increments
+    `.errors` on 5xx/exception, adjusts `.in_flight` around the call.
+    Low-cardinality attrs only. Guarded `_safe`; exceptions re-raised, never
+    swallowed; `asyncio.CancelledError` not swallowed. SSE-safe (no buffering).
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -126,4 +130,50 @@ class HttpMetricsMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+
+        from app.observability.metrics import _set_in_flight_delta, record_http_request
+
+        method = str(scope.get("method") or "")
+        status_code: int | None = None
+        error_type: str | None = None
+
+        async def send_wrapper(message: MutableMapping[str, Any]) -> None:
+            nonlocal status_code
+            if message.get("type") == "http.response.start":
+                status = message.get("status")
+                if isinstance(status, int):
+                    status_code = status
+            await send(message)
+
+        _safe("http.in_flight", _set_in_flight_delta, +1)
+        start = _perf_counter()
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except asyncio.CancelledError:
+            error_type = "cancelled"
+            raise
+        except Exception as exc:
+            error_type = type(exc).__name__
+            raise
+        finally:
+            duration = _perf_counter() - start
+            route = _route_of(scope, HTTP_ROUTE_UNMATCHED)
+            effective_status = status_code
+            if error_type is not None and effective_status is None:
+                effective_status = 500
+            _safe(
+                "http.metrics",
+                record_http_request,
+                method,
+                route,
+                effective_status,
+                duration,
+                error_type,
+            )
+            _safe("http.in_flight", _set_in_flight_delta, -1)
+
+
+def _perf_counter() -> float:
+    import time
+
+    return time.perf_counter()

@@ -773,6 +773,18 @@ def create_api_app(
             "observability: install_fastapi_instrumentation failed; continuing"
         )
 
+    # Task 5 / spec §14: HTTP metrics middleware (guarded `_safe`; never breaks).
+    try:
+        from app.observability.middleware import HttpMetricsMiddleware
+
+        app.add_middleware(HttpMetricsMiddleware)
+    except Exception:  # noqa: BLE001 - instrumentation never breaks startup
+        import logging
+
+        logging.getLogger("app.observability").error(
+            "observability: add HttpMetricsMiddleware failed; continuing"
+        )
+
     return app
 
 
