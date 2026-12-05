@@ -73,6 +73,11 @@ def request_gate(run: Any, gate: str, payload: Any) -> GateRequest:
         body = merged
     body.setdefault("gate", name)
     kind = body.get("kind", "")
+    # Task 6 / spec §14: gate.requested metric (low-cardinality; guarded; no
+    # run_id attribute; no behaviour change).
+    from app.observability.metrics import record_gate_requested
+
+    record_gate_requested(gate=name, kind=str(kind or name))
     return GateRequest(run_id=run_id, gate=name, payload=body, kind=str(kind))
 
 
@@ -90,6 +95,15 @@ async def record_approval(
     if rec is not None and run_id:
         data = model.model_dump(mode="json")
         await rec(run_id, data)
+    # Task 6 / spec §14: gate.resumed + pre-existing metrics (guarded; bounded).
+    from app.observability.metrics import (
+        record_gate_resumed,
+        record_pre_existing,
+    )
+
+    record_gate_resumed(gate=model.gate, decision=model.decision, kind="gate")
+    if model.gate == PRE_EXISTING_GATE:
+        record_pre_existing(decision=model.decision, kind="pre_existing")
     return model
 
 

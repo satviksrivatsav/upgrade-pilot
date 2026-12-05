@@ -843,6 +843,11 @@ async def _drive(
     toggles: CheckToggles | None = None,
 ) -> None:
     store: RunStore = app.state.store
+    # Task 6 / spec §14: run lifecycle metrics (low-cardinality; no run_id attr;
+    # in-process bookkeeping only; guarded; no behaviour change).
+    from app.observability.metrics import record_run_started
+
+    record_run_started(run_id=run_id, kind="run")
     log_event("drive.start", run_id=run_id, kind="drive", gate=gate)
     graph = _build(
         app,
@@ -883,6 +888,8 @@ async def _drive(
                 kind="gate",
                 status="awaiting_approval",
             )
+            # gate.requested metric is recorded in app.gates.request_gate;
+            # no terminal here, run stays active across the gate.
             return  # awaiting approval; no terminal status; lock held
 
         status_raw = result.get("status")
@@ -898,16 +905,26 @@ async def _drive(
             run_id, "run.completed", {"status": status.value, "error": err}
         )
         _publish(app, run_id, "run.completed", {"status": status.value})
+        from app.observability.metrics import (
+            record_run_cancelled,
+            record_run_completed,
+        )
+
         if status is RunStatus.CANCELLED:
             log_event(
                 "run.cancelled", run_id=run_id, kind="cancelled", status="cancelled"
             )
+            record_run_cancelled(run_id=run_id, kind="cancelled", status="cancelled")
         else:
             log_event("run.completed", run_id=run_id, kind="run", status=status.value)
+            record_run_completed(run_id=run_id, kind="run", status=status.value)
     except asyncio.CancelledError:
         # cancellation handled by cancel endpoint; don't silently mark success
         # cancellation path still emits + closes spans; CancelledError re-raised
         log_event("run.cancelled", run_id=run_id, kind="cancelled", status="cancelled")
+        from app.observability.metrics import record_run_cancelled
+
+        record_run_cancelled(run_id=run_id, kind="cancelled", status="cancelled")
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced, never silent
         from app.llm.scrub import scrub_secrets
@@ -918,6 +935,9 @@ async def _drive(
         _publish(app, run_id, "run.error", {"error": msg})
         log_event("run.error", run_id=run_id, kind="error", status="error", error=msg)
         _safe_exception_run(run_id, msg)
+        from app.observability.metrics import record_run_failed
+
+        record_run_failed(run_id=run_id, kind="error", status="error")
     finally:
         app.state.tasks.pop(run_id, None)
         log_event("drive.end", run_id=run_id, kind="drive")

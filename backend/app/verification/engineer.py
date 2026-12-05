@@ -130,6 +130,20 @@ def verify(
 
     passed = (not migration_caused_blocking) and (not originals_blocking)
 
+    # Task 6 / spec §14: verification.result metric (low-cardinality; guarded;
+    # no run_id / raw text; no behaviour change).
+    from app.observability.metrics import record_verification
+
+    record_verification(
+        status="passed" if passed else "failed",
+        kind="verification",
+        classification=(
+            "migration_caused"
+            if migration_caused_blocking
+            else ("originals_modified" if originals_blocking else "none")
+        ),
+    )
+
     return VerificationOutput(
         per_check_results=first,
         passed=passed,

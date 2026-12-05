@@ -147,6 +147,20 @@ class RetryController:
             if attempt.snapshot is None:
                 attempt.snapshot = snap
             attempts_log.append(attempt)
+            # Task 6 / spec §14: retry.attempt metric (low-cardinality; guarded;
+            # no run_id / raw text; no behaviour change).
+            from app.observability.metrics import record_retry_attempt
+
+            _mc = migration_caused_count(attempt.verification)
+            record_retry_attempt(
+                kind="verification",
+                classification=(
+                    "passed"
+                    if attempt.verification.passed
+                    else ("migration_caused" if _mc else "not_retryable")
+                ),
+                status="passed" if attempt.verification.passed else "failed",
+            )
             if best is None or score(attempt) > score(best):
                 best = attempt
 

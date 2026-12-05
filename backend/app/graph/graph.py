@@ -10,6 +10,9 @@ modal via ``langgraph.types.interrupt``; resume with ``Command(resume=...)``.
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -96,7 +99,7 @@ def build_graph(
     nodes = make_nodes(deps)
     graph = StateGraph(GraphState)
     for name, fn in nodes.items():
-        graph.add_node(name, fn)
+        graph.add_node(name, _timed_node(name, fn))
 
     graph.add_edge(START, "validate")
     graph.add_edge("validate", "baseline")
@@ -184,6 +187,29 @@ def build_graph(
 
     checkpointer = checkpointer if checkpointer is not None else MemorySaver()
     return graph.compile(checkpointer=checkpointer)
+
+
+def _timed_node(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Guarded per-node timing metric (Task 6); no routing/behaviour change."""
+
+    @functools.wraps(fn)
+    async def _wrapper(*args: Any, **kwargs: Any) -> Any:
+        start = time.perf_counter()
+        status = "ok"
+        try:
+            return await fn(*args, **kwargs)
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
+        except Exception:
+            status = "error"
+            raise
+        finally:
+            from app.observability.metrics import record_graph_node
+
+            record_graph_node(name, time.perf_counter() - start, status=status)
+
+    return _wrapper
 
 
 # --- routing -----------------------------------------------------------------
