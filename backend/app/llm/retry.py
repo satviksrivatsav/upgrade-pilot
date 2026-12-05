@@ -58,8 +58,12 @@ def _notify(observer: Any, method: str, **kwargs: Any) -> None:
         return
     try:
         fn(**kwargs)
-    except Exception:  # noqa: BLE001 - observer never breaks retry
-        return
+    except Exception:
+        import logging
+
+        logging.getLogger("app.llm.retry").exception(
+            "retry observer %s failed; continuing", method
+        )
 
 
 def _should_retry(
