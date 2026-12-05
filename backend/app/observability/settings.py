@@ -76,12 +76,13 @@ class ObservabilitySettings:
                 "LOGFIRE_ENABLED",
                 _env_bool("UPGRADE_PILOT_OBSERVABILITY_ENABLED", True),
             )
-        env_send = os.environ.get("LOGFIRE_SEND_TO_LOGFIRE")
-        send = getattr(settings, "logfire_send_to_logfire", "if-token-present")
-        if env_send is not None:
-            send = parse_send_to_logfire(env_send, send)
-        else:
-            send = parse_send_to_logfire(send, "if-token-present")
+        # `app.config.Settings` reads `LOGFIRE_SEND_TO_LOGFIRE` itself and
+        # explicit args win over env; only fall back to env when no value is
+        # present on `settings` at all (never re-read env over an explicit one).
+        send = getattr(settings, "logfire_send_to_logfire", None)
+        if send is None:
+            send = os.environ.get("LOGFIRE_SEND_TO_LOGFIRE", "if-token-present")
+        send = parse_send_to_logfire(send, "if-token-present")
         environment = getattr(settings, "logfire_environment", "") or None
         environment = os.environ.get("LOGFIRE_ENVIRONMENT", environment or "") or None
         service_name = (

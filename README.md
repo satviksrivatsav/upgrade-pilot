@@ -203,6 +203,22 @@ See [`backend/README.md`](backend/README.md) for backend details and [`frontend/
 
 ---
 
+## Observability (Pydantic Logfire; spec §14; additive, offline-safe)
+
+Optional **backend** observability layer (`backend.app.observability`, Pydantic **Logfire**, OpenTelemetry-backed; pinned `logfire[fastapi,httpx,sqlalchemy]`, resolved `logfire==6.1.0`). **No locked-contract / API / `app.llm`-output / pipeline-order / status / gate change; no model identity added to outputs; no secrets in telemetry.** Frontend instrumentation is a non-goal. Single-user local stays. **No new required network.**
+
+**Three pillars:** structured **logs**, **traces/spans**, **metrics**. Configured **once** at process startup (`app.main.create_app`/`app.api.create_api_app`, before any `instrument_*`); `app.observability` import has **no side effects**. **Optional + offline no-op when disabled or tokenless; instrumentation failure is caught + logged, never breaks a request or run; `asyncio.CancelledError` not swallowed.** No silent anything.
+
+- **Logs:** every `app.api` endpoint start + outcome + failure (incl. `/health`, validation, lock, `run.created`, `_drive`, `_harvest`, `_build`, `gate.requested`/`gate.resumed`, approvals, pre-existing abort→cancelled/proceed→continue, cancel, retry, artifacts, SSE open/replay/live/close, `run.completed`/`run.cancelled`/`run.error`); pipeline/retry/gates; **uv/git/check subprocess**; structured attrs (`run_id`,`repo_path`,`dep`,`from_version`,`to_version`,`direction`,`gate`,`decision`,`status`,`kind`,…); no f-strings; `logfire.exception` + re-raise.
+- **Tracing:** nested `api → _drive → graph node → llm → provider`; run-id correlation; trace-context; guarded FastAPI/httpx/SQLAlchemy + optional native + optional LangSmith→OTel; **manual `app.llm` layer authoritative; no `instrument_langchain`.**
+- **Metrics:** `logfire.metric_counter`/`metric_histogram`/`metric_gauge`; `upgrade_pilot.*` + `gen_ai.*`; **low-cardinality; no `run_id`/raw text; unknown LLM tokens not counted.**
+- **LLM (`app.llm` unchanged; `app.llm.factory` sole instantiator):** span per call/retry/`structured`/fallback; `gen_ai.*`+`llm.*`; **token usage `unknown` when omitted, never fabricated**; **prompt/completion capture OPT-IN + scrubbed, default off** (`UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS`).
+- **Secrets (hard; §11 + §14):** reuse `app.llm.scrub` + `app.secrets.scrub` + `app.secrets.safe_subprocess_env`; `RedactSensitiveHeadersMiddleware`/`RedactFilter` preserved; Logfire `ScrubbingOptions` extra patterns; **BYOK key never logged; `LOGFIRE_TOKEN` never logged; token read from env inside observability only, not in `Settings`/`app.state`; `.logfire/` + `.env` not committed.**
+
+**Setup:** `.env.example` placeholder names only (no secrets). `LOGFIRE_TOKEN` (env only) for sending to Pydantic Logfire; `LOGFIRE_SEND_TO_LOGFIRE=if-token-present` default / `false` local; `LOGFIRE_ENABLED`/`UPGRADE_PILOT_OBSERVABILITY_ENABLED`; `LOGFIRE_ENVIRONMENT`; `LOGFIRE_SERVICE_NAME=upgrade-pilot`; `LOGFIRE_SERVICE_VERSION`; `LOGFIRE_CONSOLE`; `LOGFIRE_DATA_DIR=.logfire`; `UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS=false`; `UPGRADE_PILOT_INSTRUMENT_PYDANTIC`/`..._SYSTEM_METRICS`; optional LangSmith bridge envs; OTLP passthrough `OTEL_EXPORTER_OTLP_*`. `.logfire/` git-ignored. Full env table + testing note (`send_to_logfire=False`, `logfire.testing.capfire`, `force_flush`): [`backend/README.md`](backend/README.md#observability-appobservability-pydantic-logfire-spec-14-additive-offline-safe).
+
+---
+
 ## Verification (TDD; verify before claiming done)
 
 ```bash

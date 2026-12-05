@@ -10,7 +10,19 @@ from app.observability import scrub, setup
 from app.observability.settings import ObservabilitySettings
 
 
-def test_observability_settings_from_settings_defaults() -> None:
+def test_observability_settings_from_settings_defaults(monkeypatch) -> None:
+    # hermetic: ignore any ambient LOGFIRE_* / observability env
+    for name in (
+        "LOGFIRE_ENABLED",
+        "UPGRADE_PILOT_OBSERVABILITY_ENABLED",
+        "LOGFIRE_SEND_TO_LOGFIRE",
+        "LOGFIRE_ENVIRONMENT",
+        "LOGFIRE_SERVICE_NAME",
+        "LOGFIRE_SERVICE_VERSION",
+        "LOGFIRE_CONSOLE",
+        "UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS",
+    ):
+        monkeypatch.delenv(name, raising=False)
     obs = ObservabilitySettings.from_settings(Settings())
     assert obs.enabled is True
     assert obs.send_to_logfire == "if-token-present"

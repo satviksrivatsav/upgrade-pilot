@@ -45,6 +45,7 @@ Frozen dataclass; **explicit args win over env; defaults local-friendly; nothing
 | `LLM_MODEL` | `""` |
 | `LLM_BASE_URL` | `""` |
 | `LLM_MODEL_<AGENT>` | unset (per-agent model override; read from env directly) |
+| `LOGFIRE_*` / `UPGRADE_PILOT_*` (observability) | see **Observability** below + `.env.example`; `LOGFIRE_TOKEN` env-only, never in `Settings`; additive, offline no-op when disabled/tokenless |
 
 SQLite run store + disk artifacts + checkpoints + resume; **one active run per repo**; **no auth v1**; **single-user local**. `pytest` `asyncio_mode=auto`, `asyncio_default_fixture_loop_scope=function`, `pythonpath=["."]`, marker `network`.
 
@@ -94,6 +95,43 @@ SQLite run store + disk artifacts + checkpoints + resume; **one active run per r
 ## LLM (`app.llm`, spec §11; provider-agnostic BYOK)
 
 See root README "LLM". `app.llm`: `ChatModel=BaseChatModel`; `ProviderConfig`; `build_chat_model` (3-tier; native-three / universal OpenAI-compatible / `.with_fallbacks`; per-agent; `native` extra; no env keys; explicit key; `not-needed`; base-url normalize); `build_chat_model_for_agent`; `structured`; `complete`; `retry_with_backoff`/`retry_async`; `apply_max_tokens`/`count_tokens`; `scrub`/`scrub_secrets`/`scrub_identity`; `redact`/`redact_headers`; `RedactKeysMiddleware`/`add_redaction_middleware`; `ModelRegistry`/`load_catalog`; `FakeChatModel`; `get_llm`/`build_runnable_config`/`inject_llm`/`llm_from_request`; `LLM_CONFIG_KEY="llm"`; `config["configurable"]["llm"]`; never in `State`/checkpoint; no key persisted; `app.llm.factory` sole provider instantiation; vendor-free core; **no model identity leakage**. Non-secret env `LLM_PROVIDER`/`LLM_MODEL`/`LLM_BASE_URL`+`LLM_MODEL_<AGENT>`. **No global keys; no vendor-native env.** `app.api` runs do **not** require an LLM key; pipeline v1 mechanical; honest. `app.secrets.scrub` + `safe_subprocess_env`. `app.llm.middleware` ASGI scrub.
+
+---
+
+## Observability (`app.observability`, Pydantic Logfire; spec §14; additive, offline-safe)
+
+Optional **backend** observability; **no locked-contract / API / `app.llm`-output change**; frontend non-goal. **Three pillars:** structured **logs**, **traces/spans**, **metrics** (OpenTelemetry-backed **Pydantic Logfire**). **Configured once** at process startup (`app.main.create_app` / `app.api.create_api_app` → `configure_observability`, before any `instrument_*`); importing `app.observability` has **no side effects / no network**. **Optional + offline no-op when disabled or tokenless; instrumentation failure is logged, never raised** (guarded `_safe`); **no new required network**. Pinned `logfire[fastapi,httpx,sqlalchemy]`; resolved **`logfire==6.1.0`** by `uv.lock`; every `configure`/`ScrubbingOptions`/`LogfireLoggingHandler`/`instrument_*`/`metric_*`/`span`/`force_flush`/`shutdown`/`testing.capfire` name verified against pinned 6.1.0; **no `instrument_langchain`**.
+
+**Package `app.observability`:** `ObservabilitySettings`/`configure_observability`/`force_flush`/`shutdown`/`scrubbing_options`/`scrub_attributes`/`install_fastapi_instrumentation`/`install_instrumentors`; `app.observability.api` `log_event`/`api_span`/`observe_endpoint` + `drive_log`/`harvest_log`/`build_log`; `app.observability.tracing` `span`/`traced`/`graph_node_span`/`traced_node`/`run_span` (`traced` logs + re-raises `Exception`, logs cancellation + re-raises `asyncio.CancelledError`, never swallows; scrubbed); `app.observability.metrics` recorders; `app.observability.llm` `trace_llm_call`/`trace_llm_call_sync`/`LLMSpan`/`trace_retry_attempt`/`LangChainLogfireCallbackHandler`/`extract_token_usage`; `app.observability.middleware` `RequestLogMiddleware`/`HttpMetricsMiddleware`/`subprocess_span` (pure ASGI, SSE-safe); `app.observability.scrub` `scrub_text`/`scrub_attributes`/`scrubbing_options`/`REDACTED`/`SECRET_PATTERNS`.
+
+**Structured logs:** every `app.api` endpoint logs start + outcome + failure (incl `/health`, validation, lock acquire/reject, `run.created`, `_drive` start/end, `_harvest`, `_build`, `__interrupt__`→`gate.requested`, `gate.resumed`, approvals persisted, pre-existing abort→cancelled/proceed→continue, cancel, retry retrigger, artifacts served, SSE open/replay/live/close, `run.completed`/`run.cancelled`/`run.error`); pipeline + retry + gates + **uv/git/check subprocess** steps logged; structured attributes (`run_id`, `repo_path`, `dep`, `from_version`, `to_version`, `direction`, `gate`, `decision`, `status`, `kind`, …); **no f-strings**; `logfire.exception` + re-raise; `asyncio.CancelledError` not swallowed.
+
+**Tracing:** nested spans `api → _drive (run_span) → graph node (traced_node) → llm → provider`; **run-id correlation**; trace-context propagation; `harvest`/`build`/`subprocess` spans; `build_graph` wraps each node once `traced_node(name, _timed_node(...))` (no routing change); `GraphInterrupt` not special-cased; SSE + `app.db.append_event` unchanged; cancellation/error paths close spans + emit scrubbed `span.error`/`span.cancelled`. `logfire.instrument_fastapi` (`capture_headers=False`, `excluded_urls=openapi.json,docs,redoc`, `/health` not excluded); `instrument_httpx`; `instrument_sqlalchemy(engine=<store engine>)`; optional guarded `instrument_pydantic`/`instrument_system_metrics` (`UPGRADE_PILOT_INSTRUMENT_PYDANTIC`/`..._SYSTEM_METRICS`); optional native `instrument_openai`/`instrument_anthropic`/`instrument_google_genai` only when the client is importable + guarded; optional **LangSmith→OTel bridge** only when `langsmith>=0.4.25` + `LANGSMITH_TRACING=true`+`LANGSMITH_OTEL_ENABLED=true`+`LANGSMITH_OTEL_ONLY=true`; **no double-instrumentation**; **manual `app.llm` layer authoritative**. Existing `app.llm.middleware.RedactSensitiveHeadersMiddleware`/`RedactFilter` ordering preserved.
+
+**Metrics** (`logfire.metric_counter`/`metric_histogram`/`metric_gauge`; **`upgrade_pilot.*` + `gen_ai.*`; low-cardinality only; no `run_id`/raw text; bounded; `_safe`; `_drop`**): HTTP `upgrade_pilot.http.server.requests/.duration/.errors/.in_flight`; run `upgrade_pilot.runs.started/.completed/.failed/.cancelled/.active`; `upgrade_pilot.gate.requested/.resumed`; `upgrade_pilot.pre_existing.abort/.proceed`; `upgrade_pilot.retry.attempt`; `upgrade_pilot.verification.result`; `upgrade_pilot.graph.node.duration`; LLM `upgrade_pilot.llm.calls/.errors/.retries/.fallbacks/.structured/.duration/.tokens.input/.tokens.output/.tokens.total` + OTel `gen_ai.client.token.usage` + `gen_ai.client.operation.duration`. HTTP attrs `http.request.method`,`http.route` (template, fallback `unmatched`, not raw path),`http.response.status_code`,`error.type`. `.active` OTel gauge absolute `set`; in-process `set[run_id]` only for bookkeeping; active returns to zero. LLM metric attrs `gen_ai.system`,`gen_ai.request.model`,`llm.agent`,`llm.operation`,`llm.structured`,`error.type`,`gen_ai.token.type`; **unknown tokens NOT counted**; `Counter.add`/`Histogram.record`/`Gauge.set`. Optional system metrics.
+
+**LLM observability (`app.llm` unchanged; `app.llm.factory` sole instantiator; no vendor import here):** one span per call + per retry attempt + per `structured` + per retry/fallback; `gen_ai.*` + `llm.*` (`gen_ai.system`,`gen_ai.request.model`,`gen_ai.operation.name`,`llm.operation`,`llm.agent`,`llm.structured`,`llm.structured_method`,`llm.schema`,`gen_ai.request.max_tokens`,`gen_ai.request.temperature`,`llm.message_count`,`llm.fallback`,`llm.retries`,`run_id`,`gen_ai.usage.{input,output,total}_tokens`,`llm.status`,`error.type`,`llm.duration_ms`); **token usage `unknown` when omitted, never fabricated**; guarded lazy hooks + optional `callbacks`/`observer=None`; `retry_async` optional `observer`; **no outputs change**. **Prompt/completion capture OPT-IN + scrubbed, DEFAULT off** (`UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS`; `gen_ai.prompt`/`gen_ai.completion`; `scrub`/`scrub_messages`/`scrub_secrets`).
+
+**Secrets (hard; locked §11 + §14):** never log/telemeter secrets; reuse `app.llm.scrub.scrub`/`scrub_secrets`/`scrub_identity`/`scrub_messages`, `app.secrets.scrub`, `app.secrets.safe_subprocess_env`; redacted headers (`authorization`,`x-api-key`,`x-llm-api-key`,…); Logfire `ScrubbingOptions` extra patterns (`*_KEY`,`*_TOKEN`,`*_SECRET`,`authorization`,`x-api-key`,`x-llm-api-key`,`api_key`,`password`,`.env`,connection strings); `.env` not committed; `.logfire/` not committed; **BYOK key never logged; `LOGFIRE_TOKEN` never logged**. `logfire.configure(scrubbing=..., send_to_logfire=..., token=...)`; `token` read from `LOGFIRE_TOKEN` env **inside observability only**, **not** stored on `Settings`/`app.state`, **not** an LLM key.
+
+**Env** (additive `app.config.Settings` + `LOGFIRE_*`; `send_to_logfire=False` in tests; `logfire.testing.capfire`; `send_to_logfire` default `if-token-present`, `false`→local; OTLP passthrough; `.env.example` placeholders; no token in `Settings`):
+
+| Env | Default |
+|---|---|
+| `LOGFIRE_TOKEN` | unset (env only; never committed/logged; not an LLM key; not in `Settings`) |
+| `LOGFIRE_ENABLED` / `UPGRADE_PILOT_OBSERVABILITY_ENABLED` | `true` (`false`→no-op) |
+| `LOGFIRE_ENVIRONMENT` | unset |
+| `LOGFIRE_SERVICE_NAME` | `upgrade-pilot` |
+| `LOGFIRE_SERVICE_VERSION` | unset |
+| `LOGFIRE_SEND_TO_LOGFIRE` | `if-token-present` (`true`/`false`/`if-token-present`) |
+| `LOGFIRE_CONSOLE` | `false` |
+| `LOGFIRE_DATA_DIR` | `.logfire` (git-ignored) |
+| `UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS` | `false` |
+| `UPGRADE_PILOT_INSTRUMENT_PYDANTIC` / `UPGRADE_PILOT_INSTRUMENT_SYSTEM_METRICS` | `false` |
+| `LANGSMITH_TRACING` / `LANGSMITH_OTEL_ENABLED` / `LANGSMITH_OTEL_ONLY` / `LANGSMITH_API_KEY` | unset (optional bridge; `langsmith>=0.4.25`; else no-op; `LANGSMITH_API_KEY` never logged) |
+| OTLP passthrough | `OTEL_EXPORTER_OTLP_*` / `OTEL_SERVICE_NAME` (no new required network) |
+
+**Testing:** `send_to_logfire=False`; `logfire.testing.capfire`; `logfire.force_flush()`; metric dicts under `data.data_points`; filter `upgrade_pilot.*`; `InMemoryMetricReader`. TDD; observability tests in `backend/tests/observability/`.
 
 ---
 
