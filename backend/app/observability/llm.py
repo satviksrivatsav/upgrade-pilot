@@ -314,8 +314,10 @@ class LLMSpan:
         structured: bool,
         capture_payloads: bool,
         base_attrs: dict[str, Any],
+        secrets: list[str] | None = None,
     ) -> None:
         self._span = span
+        self._secrets = list(secrets or [])
         self.operation = operation
         self.provider = provider
         self.model_name = model_name
@@ -349,7 +351,7 @@ class LLMSpan:
                 from app.llm.scrub import scrub_secrets
 
                 content = getattr(message, "content", message)
-                text = scrub_secrets(str(content))
+                text = scrub_secrets(str(content), secrets=self._secrets)
                 _set_attributes(self._span, {"gen_ai.completion": _scrub_text(text)})
             except Exception:  # noqa: BLE001 - instrumentation never breaks
                 _safe_log("capture_completion")
@@ -480,6 +482,7 @@ async def trace_llm_call(
         structured=bool(structured),
         capture_payloads=capture,
         base_attrs=base_attrs,
+        secrets=secrets,
     )
     llm.fallback = is_fallback
 
@@ -716,6 +719,7 @@ def trace_llm_call_sync(
         structured=bool(structured),
         capture_payloads=capture,
         base_attrs=base_attrs,
+        secrets=secrets,
     )
     llm.fallback = is_fallback
     try:
