@@ -39,7 +39,7 @@ from app.gates import (
     normalize_decision,
     normalize_pre_existing,
 )
-from app.observability.api import log_event, observe_endpoint
+from app.observability.api import _safe_log, log_event, observe_endpoint
 
 DEFAULT_RETRY_BUDGET = 2
 DEFAULT_EVIDENCE_LOOP_BUDGET = 2
@@ -813,7 +813,9 @@ def _safe_exception_run(run_id: str, msg: str) -> None:
             "run.error", run_id=run_id, kind="error", error=msg, _exc_info=False
         )
     except Exception:  # noqa: BLE001
-        return  # guarded; instrumentation never breaks a run; no silent swallow above
+        # no silent swallowing: log scrubbed observability failure; never raises
+        _safe_log("exception_run")
+        return  # guarded; instrumentation never breaks a run
 
 
 # --- background graph driver -------------------------------------------------

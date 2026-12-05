@@ -449,3 +449,18 @@ async def test_cancelled_error_propagates(tmp_path, monkeypatch) -> None:
     )
     with pytest.raises(asyncio.CancelledError):
         await _drive(app, "r1", initial={"run_id": "r1"})
+
+
+def test_safe_exception_run_not_silent(monkeypatch) -> None:
+    """Important: `_safe_exception_run` must not swallow silently."""
+    import app.api.app as app_mod
+
+    logged: list[str] = []
+
+    def _boom(*a, **k):
+        raise RuntimeError("logfire down")
+
+    monkeypatch.setattr(app_mod.logfire, "exception", _boom)
+    monkeypatch.setattr(app_mod, "_safe_log", lambda action: logged.append(action))
+    app_mod._safe_exception_run("r1", "scrubbed-msg")  # no raise
+    assert logged, "instrumentation failure must be logged, not swallowed silently"
