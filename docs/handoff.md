@@ -1,7 +1,7 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `90b00e3`
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **576 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `6abb158`
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **578 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
 
 ## Immediate past — Tasks 5 & 6 (observability metrics)
 
@@ -57,5 +57,19 @@ Per `docs/plan.md`, **Task 9: LangGraph pipeline spans + run correlation** (`app
 
 ## Completion
 - `Task 7: complete (commits 7fd0781..50b9e81, review clean)`
-- `Task 8: complete (commits 50b9e81..90b00e3, review clean)`
-- Final review: self-review + full suite (576) + ruff check/format clean; no locked-contract/`app.llm`-output change.
+- `Task 8: complete (commits 50b9e81..6abb158, review clean)`
+- Final review: self-review + full suite (578) + ruff check/format clean; no locked-contract/`app.llm`-output change.
+
+## Final review (fresh-context reviewer)
+Reviewed `7fd0781..HEAD`. **No Critical.** One **Important** + minors.
+- **`Final: fixed Important#1 — instrumentation-setup can break LLM call / spurious retry.** Pre-`yield` `provider_of`/`model_name_of`/`_agent_of`/`_schema_name`/`_unwrap`/`_is_fallback_model`/`_capture_payloads_enabled` were unguarded; `model_name_of` `str(v)` could raise → `complete` raise + `model.ainvoke` skipped; `trace_retry_attempt` inside `_invoke` → spurious retry. Now `_safe`-style guards + `trace_llm_call`/`trace_llm_call_sync`/`trace_retry_attempt` setup wrapped → no-op `LLMSpan` fallback + logged, re-raise nothing instrumentation; `app.llm` outputs unchanged. `test_instrumentation_failure_never_breaks_call` + `test_trace_retry_attempt_setup_failure_does_not_raise` RED→GREEN; suite 578/578; ruff clean. commit `6abb158`.
+- `Final: minor (deferred): llm.retry.retryable=true when retryable=None; actual retry_now computed after span close` [use accurate `_notify` value; not output change]
+- `Final: minor (deferred): llm.fallback/upgrade_pilot.llm.fallbacks = capability (RunnableWithFallbacks), not actual fallback taken; no inner-fallback child span` [LangChain hides which runnable answered; `set_fallback`/child span]
+- `Final: minor (deferred): asyncio.CancelledError counts upgrade_pilot.llm.errors` [cancelled span emitted + re-raised; `.errors` not separated]
+- `Final: minor (deferred): trace_llm_call_sync doesn't _finish on CancelledError/BaseException` [span not closed + no metric; sync `complete_sync` can't be asyncio-cancelled; `asyncio.CancelledError` not swallowed]
+- `Final: minor (deferred): structured span _finish(ok)+metric before _scrub_obj; structured token usage unknown` [`_scrub_obj` runs outside `with`; original also raises; honest unknown]
+- `Final: minor (deferred): scrubbing reuse + caller secrets threading` [`_scrub_text` no `secrets`, no `app.observability.scrub` reuse in llm.py; already scrubbed + global ScrubbingOptions; known `scrub_secrets` scrubbed for completion (commit 0e33ca1)`]
+- `Final: minor (deferred): _notify getattr outside try; async observers not awaited` [`_notify` sync; observer errors logged + never break; async observer no-op today`]
+- `Final: minor (deferred): _safe_log swallows logging failure (last-resort); record_llm_call not in metrics.__all__` [pre-existing pattern; harmless]
+- Pre-existing unrelated: `logfire.span(f"api.{route}",...)` `{dep}`/`{run_id}` templating `FormattingFailedWarning`, `SAWarning`, `pytest-asyncio` deprecations.
+Review base commit had `0e33ca1` + `90b00e3` already applied; `record_llm_call` low-cardinality + exact names + unknown-token + scrubbing verified; mutation test confirmed `test_unknown_*` + `test_unknown_tokens_are_not_counted` fail if `0` substituted.
