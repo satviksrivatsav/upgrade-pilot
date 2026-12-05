@@ -205,7 +205,7 @@ See [`backend/README.md`](backend/README.md) for backend details and [`frontend/
 
 ## Observability (Pydantic Logfire; spec §14; additive, offline-safe)
 
-Optional **backend** observability layer (`backend.app.observability`, Pydantic **Logfire**, OpenTelemetry-backed; pinned `logfire[fastapi,httpx,sqlalchemy]`, resolved `logfire==6.1.0`). **No locked-contract / API / `app.llm`-output / pipeline-order / status / gate change; no model identity added to outputs; no secrets in telemetry.** Frontend instrumentation is a non-goal. Single-user local stays. **No new required network.**
+Optional **backend** observability layer (`app.observability`, `backend/app/observability`; Pydantic **Logfire**, OpenTelemetry-backed; pinned `logfire[fastapi,httpx,sqlalchemy]`, resolved `logfire==6.1.0`). **No locked-contract / API / `app.llm`-output / pipeline-order / status / gate change; no model identity added to outputs; no secrets in telemetry.** Frontend instrumentation is a non-goal. Single-user local stays. **No new required network.**
 
 **Three pillars:** structured **logs**, **traces/spans**, **metrics**. Configured **once** at process startup (`app.main.create_app`/`app.api.create_api_app`, before any `instrument_*`); `app.observability` import has **no side effects**. **Optional + offline no-op when disabled or tokenless; instrumentation failure is caught + logged, never breaks a request or run; `asyncio.CancelledError` not swallowed.** No silent anything.
 
