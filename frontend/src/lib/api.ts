@@ -3,7 +3,7 @@ import { ALL_CHECKS, type CheckKind, type CheckToggles } from './checks'
 import type { Direction } from './version'
 
 const API_BASE: string =
-  (import.meta.env?.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? ''
+  (import.meta.env?.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:8000'
 
 export interface RepoInfo {
   id: string
