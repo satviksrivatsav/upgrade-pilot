@@ -17,12 +17,9 @@ __all__ = [
     "ObservabilitySettings",
     "configure_observability",
     "force_flush",
-    "log_event",
     "scrub_attributes",
     "scrubbing_options",
     "shutdown",
-    "span",
-    "traced",
 ]
 
 _LAZY_ATTRS: dict[str, tuple[str, str]] = {
@@ -32,9 +29,6 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
     "shutdown": ("app.observability.setup", "shutdown"),
     "scrubbing_options": ("app.observability.scrub", "scrubbing_options"),
     "scrub_attributes": ("app.observability.scrub", "scrub_attributes"),
-    "log_event": ("app.observability.api", "log_event"),
-    "span": ("app.observability.tracing", "span"),
-    "traced": ("app.observability.tracing", "traced"),
 }
 
 

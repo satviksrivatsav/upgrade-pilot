@@ -80,3 +80,6 @@ htmlcov/
 ehthumbs.db
 Thumbs.db
 desktop.ini
+
+# Pydantic Logfire local data (Task 2 / spec §14; never committed)
+.logfire/

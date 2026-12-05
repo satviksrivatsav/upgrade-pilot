@@ -8,6 +8,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.api import create_api_app
 
     settings = settings if settings is not None else Settings()
+    # Task 2 / spec §14: configure Logfire once at process startup; guarded no-op
+    from app.observability import configure_observability
+
+    configure_observability(settings)
     app = create_api_app(settings=settings)
     app.title = "Upgrade Pilot v1.0.0"
     app.description = "A simple API for the Upgrade Pilot"
