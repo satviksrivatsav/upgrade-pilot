@@ -1,7 +1,7 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `3db5ee3`
-**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **501 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`.
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `a9e2119`
+**Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **522 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`.
 
 ## Immediate past — Task 2: Configure-once, scrubbing, logging handler, offline no-op
 
@@ -26,15 +26,21 @@
 - **`metrics=logfire.MetricsOptions()`, `inspect_arguments=False`, `console=False`, `data_dir=".logfire"`** verified pinned names; `.logfire/` gitignored.
 - **`tests/observability/__init__.py`** added; no spec/locked-contract change.
 
-## Immediate next — Task 3: FastAPI instrumentation + request logging + metrics hook
+## Immediate past — Tasks 3 & 4 (observability)
 
-Per `docs/plan.md` Task 3 (TDD `test_fastapi_instrumentation.py` first; RED→GREEN; commit; update `docs/plan.md`+`docs/handoff.md`; append `Task 3: complete (commits <base7>..<head7>, review clean)`). BASE = `3db5ee3`.
+**Task 3** (base `a73a402`; commit `8cae31c`): created `backend/app/observability/middleware.py` — `RequestLogMiddleware` (pure ASGI; `http.request.start`/`http.request.complete` method/route/status; `logfire.exception`+re-raise; skip non-http/WebSocket; SSE-safe non-buffering; `_safe`; scrubbed); `HttpMetricsMiddleware` (guarded pass-through; filled in Task 5). Added `setup.install_fastapi_instrumentation(app, settings)` (`configure_observability` first idempotent; `_safe logfire.instrument_fastapi(capture_headers=False, excluded_urls="openapi.json,docs,redoc")`; `app.add_middleware(RequestLogMiddleware)`; `/health` NOT excluded; existing `add_redaction_middleware(app)` untouched/not reordered; `_safe`). Wired in `create_api_app` before `return app`. Modified `app/api/app.py`,`app/main.py`. `app.observability` re-export. Tests `tests/observability/test_fastapi_instrumentation.py`. RED->GREEN. **506 passed.**
 
-- **Create:** `backend/app/observability/middleware.py` — `RequestLogMiddleware`, `HttpMetricsMiddleware` (pure ASGI; SSE-safe; skip WebSocket).
-- **Modify:** `backend/app/api/app.py`, `backend/app/main.py`.
-- **Produces:** `install_fastapi_instrumentation(app, settings)`; first `configure_observability(settings)` (idempotent), then `logfire.instrument_fastapi(app, capture_headers=False, excluded_urls="openapi.json,docs,redoc")`; **do NOT exclude `/health`**.
-- **Keep `add_redaction_middleware(app)` where it is; do NOT reorder**; `capture_headers=False`; root `RedactFilter` still scrubs.
-- `RequestLogMiddleware`: `http.request.start`/`http.request.complete` (method/route/status); on exception `logfire.exception` + re-raise; skip `scope["type"] != "http"`.
-- Call after app built before `return app` in `create_api_app`, guarded `_safe`.
-- **Tests:** `test_health_request_emits_span_and_log`, `test_request_logs_have_no_secret_header`, `test_redaction_filter_installed`, `test_health_not_excluded`, `test_sse_stream_not_buffered`.
-- Full gate: `uv run pytest -q` (501+), `uv run ruff check .`, `ruff format`. No locked-contract change.
+**Task 4** (base `8cae31c`; commit `a9e2119`): created `backend/app/observability/api.py` — `log_event(name, /, *, level="info", **attrs)` (literal msg_template, never f-string; scrubbed; `_safe`; levels info/warn/error/exception resolving `logfire.*` at call time); `api_span(route)`; `observe_endpoint(route)` async decorator (`functools.wraps`; `logfire.span("api.<route>")`; `api.request.start`; success `api.request.complete` status=ok; `asyncio.CancelledError`->`api.request.cancelled`+re-raise; `Exception`->scrubbed `logfire.exception` `_exc_info=False`+`api.request.failed`+re-raise; span closed `_safe_close` without raw exception; guarded); step helpers `drive_span`/`drive_log`/`harvest_log`/`build_log`. Applied `@observe_endpoint` to EVERY route incl `/health`. Semantic events: `run.lock.acquired`/`run.lock.rejected`, `run.created`, `drive.start`/`drive.end`, `harvest`, `build`, `gate.requested`, `gate.resumed`, `approval.persisted`, `pre_existing.abort`/`pre_existing.proceed`, `run.cancel`, `run.cancelled`, `run.error`, `run.completed`, `retry.retrigger`, `artifacts.served`, `sse.open`/`sse.replay`/`sse.live`/`sse.close`, `health`. `_drive` `asyncio.CancelledError` re-raised + `run.cancelled`; `run.error` scrubbed `_safe_exception_run`. No behaviour change. Modified `app/api/app.py`,`app/main.py`. Tests `tests/observability/test_api_logging.py`. RED->GREEN. **522 passed.**
+
+## Immediate next — Task 5: HTTP metrics
+
+Per `docs/plan.md` Task 5. `metrics.py`; `HttpMetricsMiddleware` fill; `upgrade_pilot.http.server.requests/.duration/.errors/.in_flight`; `record_http_request`; low-cardinality `http.request.method`,`http.route`,`http.response.status_code`,`error.type`; route template `scope["route"].path` fallback `unmatched`. BASE = `a9e2119`. **No locked-contract change.**
+
+## Rulings made (Tasks 3 & 4)
+
+- **`_configured` short-circuit + `_safe`**: `install_fastapi_instrumentation` calls `configure_observability` then `_safe instrument_fastapi`; instrumentation never breaks startup/request; tests set `_configured=True` so capfire isn't clobbered. Cost if wrong: no telemetry, not a broken app.
+- **`api_span` closes `_safe_close(span)` (span.__exit__(None,None,None)) without recording raw exception**; scrubbed `_safe_exception` uses `logfire.exception(...,_exc_info=False, error=scrub_text(...))`. `_exc_info=False`. Cost if wrong: less raw traceback, no secret leak.
+- **`log_event` resolves `logfire.*` at call time**; `_LEVELS` maps level->attr name. Cost if wrong: patched fns/levels ignored.
+- **No append_event changes; no behaviour change.** `_drive` `asyncio.CancelledError` re-raised; `_drive` still records `run.error` without re-raise (existing). `PRE_EXISTING_GATE="pre_existing"`. `scrub_attributes`.
+- **Repo bans `.superpowers`/per-task files**; ledger = `docs/plan.md`+`docs/handoff.md`. Transient scratch `/tmp/opencode`.
+- **Subagent review** dispatched (fresh reviewer, model `opencode/seaglass-alpha-free`); no `.superpowers`.
