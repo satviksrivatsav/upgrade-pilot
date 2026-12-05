@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareVersions, direction } from './version'
+import { compareVersions, direction } from '../lib/version'
 
 describe('compareVersions', () => {
   it('orders numeric dotted versions', () => {

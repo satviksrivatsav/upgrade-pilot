@@ -13,7 +13,7 @@ import {
   type GateDecision,
   type PreExistingDecision,
   type RunStatus,
-} from './api'
+} from '../lib/api'
 
 /** Gate kinds; pre-existing is a separate modal (Q11), not one of the two gates. */
 const GATE1 = 'gate1'

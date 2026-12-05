@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
-import { currentVersion, inspectRepo, listAvailableChecks, listLibraries, listVersions, startRun } from './api'
-import { conditionalChecks, type CheckKind, type CheckToggles } from './checks'
-import { ConfirmationModal } from './ConfirmationModal'
-import { RunView } from './RunView'
-import { direction as computeDirection, type Direction } from './version'
+import { currentVersion, inspectRepo, listAvailableChecks, listLibraries, listVersions, startRun } from './lib/api'
+import { conditionalChecks, type CheckKind, type CheckToggles } from './lib/checks'
+import { ConfirmationModal } from './modals/ConfirmationModal'
+import { RunView } from './components/RunView'
+import { direction as computeDirection, type Direction } from './lib/version'
 
 const MANUAL = '__manual__'
 const DEFAULT_CHECKS: Record<CheckKind, boolean> = {

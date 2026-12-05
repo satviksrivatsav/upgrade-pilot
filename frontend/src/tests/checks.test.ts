@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conditionalChecks } from './checks'
+import { conditionalChecks } from '../lib/checks'
 
 describe('conditionalChecks', () => {
   it('shows no checks when discovery data is absent', () => {

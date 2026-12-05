@@ -20,7 +20,7 @@ Backend: `cd ../backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8
 
 ### API base
 
-`VITE_API_BASE` — backend origin; trailing `/` trimmed; **default `''` = same origin**. No CORS middleware in backend v1 → serve same-origin / reverse proxy / dev proxy, or set `VITE_API_BASE`. (Scaffold has no Vite dev proxy configured.) `src/api.ts` `API_BASE`.
+`VITE_API_BASE` — backend origin; trailing `/` trimmed; **default `''` = same origin**. No CORS middleware in backend v1 → serve same-origin / reverse proxy / dev proxy, or set `VITE_API_BASE`. (Scaffold has no Vite dev proxy configured.) `src/lib/api.ts` `API_BASE`.
 
 ---
 
@@ -36,6 +36,8 @@ Backend: `cd ../backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8
 | `npm run preview` | preview production build |
 
 Config `vite.config.ts`, `vitest.config.ts` (jsdom), `tsconfig*.json`, `eslint.config.js`. `src/main.tsx` → `App`. `App.css`,`index.css`.
+
+Source layout: `src/components/` (feature views), `src/modals/` (dialogs), `src/lib/` (API client + pure helpers), `src/tests/` (all `*.test.*`).
 
 ---
 

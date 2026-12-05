@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RunView } from './RunView'
+import { RunView } from '../components/RunView'
 
 afterEach(cleanup)
 

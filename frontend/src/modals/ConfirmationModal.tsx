@@ -1,4 +1,4 @@
-import type { Direction } from './version'
+import type { Direction } from '../lib/version'
 
 export interface ConfirmationModalProps {
   dep: string
