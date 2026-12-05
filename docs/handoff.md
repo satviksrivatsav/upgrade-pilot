@@ -73,3 +73,32 @@ Reviewed `7fd0781..HEAD`. **No Critical.** One **Important** + minors.
 - `Final: minor (deferred): _safe_log swallows logging failure (last-resort); record_llm_call not in metrics.__all__` [pre-existing pattern; harmless]
 - Pre-existing unrelated: `logfire.span(f"api.{route}",...)` `{dep}`/`{run_id}` templating `FormattingFailedWarning`, `SAWarning`, `pytest-asyncio` deprecations.
 Review base commit had `0e33ca1` + `90b00e3` already applied; `record_llm_call` low-cardinality + exact names + unknown-token + scrubbing verified; mutation test confirmed `test_unknown_*` + `test_unknown_tokens_are_not_counted` fail if `0` substituted.
+
+## Immediate past — Tasks 9 & 10 (tracing + instrumentors)
+
+### Task 9: LangGraph pipeline spans + run correlation (`commits 3448869..bf06c16`)
+**Created `backend/app/observability/tracing.py`.** `span(name, **attrs)` sync + async CM; `traced(name, **attrs)` decorator (sync + async, `functools.wraps`); `graph_node_span(node_name, state)` (`graph.node.<name>`, `node`, `kind=node`, `run_id` from `state` mapping/attr when available); `traced_node(name, fn)`; `run_span(run_id, **attrs)` (`run` span). Built on `logfire.span`. **`traced` logs `logfire.exception` + re-raises `Exception`; logs cancellation + re-raises `asyncio.CancelledError` (never swallowed); cancellation/error paths close spans + emit scrubbed `span.error`/`span.cancelled`; instrumentation guarded `_safe`, never breaks a node/request/run; scrubbed attributes; no secrets.** `build_graph` wraps each node once `traced_node(name, _timed_node(name, fn))` (no routing/edge change); `_drive` wraps `async with run_span(run_id, kind="run")`; `_harvest`→`harvest` span; `_build`→`build` span. Re-exported in `app.observability.__init__`. **No locked-contract change; no `app.llm` output change.**
+**Test** `tests/observability/test_tracing.py` (18). **Rulings:** strict `traced` (`logfire.exception`+re-raise `Exception`, `_exc_info=False`, scrubbed; cancelled separate); `traced_node(name, _timed_node(...))` order; `span.error`/`span.cancelled` names; `GraphInterrupt` NOT special-cased (re-raised; LangGraph→`__interrupt__`→`gate.requested`; `span.error` noise accepted); `logfire.span` sync-only wrapped for sync+async CM.
+
+### Task 10: Subprocess logging + guarded OTel instrumentors (`commits bf06c16..fa54425`)
+**`app.observability.setup.install_instrumentors(app, *, store, settings) -> None`.** Guarded `_safe`; no-op when disabled; **no double-instrumentation** (`_installed_instrumentors` set; `_once("sqlalchemy")`); `logfire.instrument_httpx()`; `logfire.instrument_sqlalchemy(engine=<store `_engine`/`engine`>)`; optional `instrument_pydantic`/`instrument_system_metrics` when enabled (`UPGRADE_PILOT_INSTRUMENT_PYDANTIC`/`..._SYSTEM_METRICS`); native `instrument_openai`/`instrument_anthropic`/`instrument_google_genai` **only when `importlib.util.find_spec` finds the client**, each guarded; optional **LangSmith OTel bridge** only when `langsmith>=0.4.25` + `LANGSMITH_TRACING=true`+`LANGSMITH_OTEL_ENABLED=true`+`LANGSMITH_OTEL_ONLY=true`, else no-op; **no `instrument_langchain`** (absent in logfire 6.1.0; verified `hasattr==False`); manual `app.llm` layer authoritative. Wired guarded in `create_api_app`. **Modified** `app/observability/setup.py`, `app/observability/middleware.py`, `app/api/app.py`, `app/observability/__init__.py`.
+**Subprocess:** `app.observability.middleware.subprocess_span(tool, argv, **attrs)` guarded sync CM + `subprocess.start`/`subprocess.complete` (scrubbed argv; `returncode`; `duration`; `app.observability.tracing.span("subprocess")`; **no env values/secrets**); `app.secrets.safe_subprocess_env` **unchanged**; guarded around `app.gitwork.gitcmd.run_git` + `app.uv.command.run`. **Test** `tests/observability/test_instrumentors.py` (13). **No locked-contract change.**
+**Pinning verified vs pinned `logfire==6.1.0`:** `instrument_httpx`, `instrument_sqlalchemy(engine=...)`, `instrument_pydantic`, `instrument_system_metrics`, `instrument_openai`, `instrument_anthropic`, `instrument_google_genai`, `span(msg, /, **attrs)`, **`instrument_langchain` absent**. Optional natives default-on-if-client-present + guarded (no `instrument_langchain`); manual layer authoritative.
+
+## Verify (Tasks 9 & 10)
+`cd backend && uv sync --extra native && uv run pytest -q` → **609 passed** (baseline 578 + Task9 18 + Task10 13); `uv run ruff check .` + `uv run ruff format --check .` clean. No `docs/spec.md`/`app.contracts`/API/`app.llm`-output change. No secrets in telemetry. No remote ops. No `.superpowers`/junk.
+
+## Rulings made (Tasks 9 & 10)
+- **Task 9 `traced`** `logfire.exception`+re-raise `Exception`; cancellation+re-raise `asyncio.CancelledError`; guarded; scrubbed — *cost: missed/noisy span; app behaviour unchanged; suite 609/609.*
+- **Task 9 `traced_node`** wrap-once at registration composing `_timed_node` — *cost: lost span; no routing change; `test_nested_span_hierarchy`.*
+- **Task 9 `GraphInterrupt`** not special-cased — *cost: `span.error` noise on gate; `__interrupt__`→`gate.requested` unchanged; strict spec reading.*
+- **Task 10 natives** find_spec + guarded + `_once`, no `instrument_langchain`, manual authoritative — *cost: missing vendor span if client absent; `test_native_instrumentors_only_when_clients_exist`.*
+- **Task 10 no-op/double** `_installed_instrumentors`; `_safe` — *cost: missed instrument; `test_no_double_instrumentation`.*
+- **Task 10 subprocess** scrubbed argv + returncode + duration; `safe_subprocess_env` unchanged; no env/secrets — *cost: arg missed in log; `test_subprocess_logs_steps_without_env_secrets`.*
+
+## Completion
+- `Task 9: complete (commits 3448869..bf06c16, review clean)`
+- `Task 10: complete (commits bf06c16..fa54425, review clean)`
+
+## Immediate next
+Per `docs/plan.md`, **Task 11: docs + `.gitignore` + `.env.example` + verification.** No locked-contract change.
