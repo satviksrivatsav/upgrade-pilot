@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.config import Settings
+from app.observability.api import log_event, observe_endpoint
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -19,8 +20,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
 
     @app.get("/health")
+    @observe_endpoint("/health")
     async def health_check() -> dict[str, str]:
         "Health check endpoint"
+        log_event("health", kind="health", status="healthy")
         return {"status": "healthy"}
 
     return app

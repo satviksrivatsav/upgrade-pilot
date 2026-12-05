@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import logfire
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from langgraph.checkpoint.memory import MemorySaver
@@ -38,6 +39,7 @@ from app.gates import (
     normalize_decision,
     normalize_pre_existing,
 )
+from app.observability.api import log_event, observe_endpoint
 
 DEFAULT_RETRY_BUDGET = 2
 DEFAULT_EVIDENCE_LOOP_BUDGET = 2
@@ -88,6 +90,7 @@ def create_api_app(
     # repos
     # =========================================================================
     @app.post("/repos/inspect", response_model=RepoInfoResponse)
+    @observe_endpoint("POST /repos/inspect")
     async def repos_inspect(req: RepoInspectRequest) -> RepoInfoResponse:
         from app.versions import inspect_repo, list_libraries
 
@@ -112,6 +115,7 @@ def create_api_app(
         return RepoInfoResponse(**rec)
 
     @app.get("/repos/{repo_id}/checks")
+    @observe_endpoint("GET /repos/{repo_id}/checks")
     async def repos_checks(repo_id: str) -> dict[str, object]:
         rec = _repo(app, repo_id)
         from app.checks import discover_checks
@@ -124,6 +128,7 @@ def create_api_app(
         return {"repo_id": repo_id, "available_checks": kinds}
 
     @app.get("/repos/{repo_id}/libraries", response_model=LibrariesResponse)
+    @observe_endpoint("GET /repos/{repo_id}/libraries")
     async def repos_libraries(repo_id: str) -> LibrariesResponse:
         rec = _repo(app, repo_id)
         from app.versions import list_libraries
@@ -135,6 +140,7 @@ def create_api_app(
         return LibrariesResponse(repo_id=repo_id, libraries=libraries)
 
     @app.get("/libraries/{dep}/versions", response_model=VersionsResponse)
+    @observe_endpoint("GET /libraries/{dep}/versions")
     async def library_versions(dep: str) -> VersionsResponse:
         from app.versions import available_versions
 
@@ -150,6 +156,7 @@ def create_api_app(
         )
 
     @app.get("/libraries/{dep}/current", response_model=CurrentVersionResponse)
+    @observe_endpoint("GET /libraries/{dep}/current")
     async def library_current(
         dep: str, repo_id: str | None = None, repo_path: str | None = None
     ) -> CurrentVersionResponse:
@@ -174,6 +181,7 @@ def create_api_app(
     # runs
     # =========================================================================
     @app.post("/runs")
+    @observe_endpoint("POST /runs")
     async def create_run(req: RunCreateRequest, request: Request) -> dict[str, Any]:
         from app.versions import check_already_at_target, current_version, direction
 
@@ -268,9 +276,13 @@ def create_api_app(
 
         # one active run per repo
         if not await store.try_acquire_repo_lock(repo_path, run_id):
+            log_event(
+                "run.lock.rejected", repo_path=repo_path, run_id=run_id, kind="lock"
+            )
             raise HTTPException(
                 status_code=409, detail="one active run per repo already running"
             )
+        log_event("run.lock.acquired", repo_path=repo_path, run_id=run_id, kind="lock")
 
         record = await store.create_run(
             repo_path,
@@ -299,6 +311,16 @@ def create_api_app(
                 "toggles": toggles.model_dump(mode="json"),
             },
         )
+        log_event(
+            "run.created",
+            run_id=run_id,
+            repo_path=repo_path,
+            dep=dep,
+            from_version=from_version,
+            to_version=to_version,
+            direction=computed.value,
+            kind="run",
+        )
 
         initial = {
             "run_id": run_id,
@@ -324,6 +346,7 @@ def create_api_app(
         return _run_json(record.model_dump(mode="json"))
 
     @app.get("/runs")
+    @observe_endpoint("GET /runs")
     async def list_runs(
         repo_path: str | None = None, status: str | None = None, dep: str | None = None
     ) -> dict[str, Any]:
@@ -335,38 +358,48 @@ def create_api_app(
         return {"runs": [_run_json(r.model_dump(mode="json")) for r in runs]}
 
     @app.get("/runs/{run_id}")
+    @observe_endpoint("GET /runs/{run_id}")
     async def get_run(run_id: str) -> dict[str, Any]:
         rec = await _get(store, run_id)
         return _run_json(rec.model_dump(mode="json"))
 
     @app.get("/runs/{run_id}/events")
+    @observe_endpoint("GET /runs/{run_id}/events")
     async def run_events(
         run_id: str, since: int | None = None, follow: bool = False
     ) -> StreamingResponse:
         await _get(store, run_id)
 
         async def stream() -> AsyncIterator[str]:
-            cursor = since or 0
-            # replay persisted
-            for ev in await store.list_events(run_id, since=cursor):
-                cursor = ev.id
-                yield _sse(ev.kind, ev.model_dump(mode="json"))
-            if not follow:
-                return
-            # live until terminal
-            while True:
-                rec = await store.get(run_id)
-                events = await store.list_events(run_id, since=cursor)
-                for ev in events:
+            log_event("sse.open", run_id=run_id, kind="sse", since=since, follow=follow)
+            try:
+                cursor = since or 0
+                # replay persisted
+                replayed = await store.list_events(run_id, since=cursor)
+                log_event("sse.replay", run_id=run_id, kind="sse", count=len(replayed))
+                for ev in replayed:
                     cursor = ev.id
                     yield _sse(ev.kind, ev.model_dump(mode="json"))
-                if rec.status is not None and rec.status.value in TERMINAL:
-                    # drain any final events
-                    for ev in await store.list_events(run_id, since=cursor):
+                if not follow:
+                    return
+                # live until terminal
+                log_event("sse.live", run_id=run_id, kind="sse")
+                while True:
+                    rec = await store.get(run_id)
+                    events = await store.list_events(run_id, since=cursor)
+                    for ev in events:
                         cursor = ev.id
                         yield _sse(ev.kind, ev.model_dump(mode="json"))
-                    return
-                await asyncio.sleep(0.02)
+                    if rec.status is not None and rec.status.value in TERMINAL:
+                        # drain any final events
+                        for ev in await store.list_events(run_id, since=cursor):
+                            cursor = ev.id
+                            yield _sse(ev.kind, ev.model_dump(mode="json"))
+                        return
+                    await asyncio.sleep(0.02)
+            finally:
+                # cancellation not swallowed; close event always emitted
+                log_event("sse.close", run_id=run_id, kind="sse")
 
         return StreamingResponse(
             stream(),
@@ -375,6 +408,7 @@ def create_api_app(
         )
 
     @app.post("/runs/{run_id}/approvals")
+    @observe_endpoint("POST /runs/{run_id}/approvals")
     async def post_approval(run_id: str, req: ApprovalRequest) -> dict[str, Any]:
         await _get(store, run_id)
         gate = req.gate.strip()
@@ -423,6 +457,13 @@ def create_api_app(
                     user=req.user or "local",
                     notes=req.notes or "",
                 )
+            log_event(
+                "approval.persisted",
+                run_id=run_id,
+                gate=gate,
+                decision=decision,
+                kind="approval",
+            )
             # consume the pending interrupt once (I2: no duplicate resume)
             app.state.interrupts.pop(run_id, None)
             await store.append_event(
@@ -434,6 +475,9 @@ def create_api_app(
                     "user": approval.user,
                     "notes": approval.notes,
                 },
+            )
+            log_event(
+                "gate.resumed", run_id=run_id, gate=gate, decision=decision, kind="gate"
             )
             resume = {
                 "decision": decision,
@@ -450,6 +494,7 @@ def create_api_app(
             }
 
     @app.post("/runs/{run_id}/pre-existing")
+    @observe_endpoint("POST /runs/{run_id}/pre-existing")
     async def post_pre_existing(run_id: str, req: PreExistingRequest) -> dict[str, Any]:
         await _get(store, run_id)
         lock = app.state.resume_locks.setdefault(run_id, asyncio.Lock())
@@ -479,6 +524,27 @@ def create_api_app(
             await store.append_event(
                 run_id, "pre-existing.resumed", {"decision": decision}
             )
+            log_event(
+                "approval.persisted",
+                run_id=run_id,
+                gate=PRE_EXISTING_GATE,
+                decision=decision,
+                kind="approval",
+            )
+            log_event(
+                "pre_existing.abort" if decision == "abort" else "pre_existing.proceed",
+                run_id=run_id,
+                gate=PRE_EXISTING_GATE,
+                decision=decision,
+                kind="pre_existing",
+            )
+            log_event(
+                "gate.resumed",
+                run_id=run_id,
+                gate=PRE_EXISTING_GATE,
+                decision=decision,
+                kind="gate",
+            )
             resume = {
                 "decision": decision,
                 "attest": attest,
@@ -496,6 +562,7 @@ def create_api_app(
             }
 
     @app.post("/runs/{run_id}/cancel")
+    @observe_endpoint("POST /runs/{run_id}/cancel")
     async def cancel_run(
         run_id: str, req: CancelRequest | None = None
     ) -> dict[str, Any]:
@@ -507,14 +574,17 @@ def create_api_app(
             t.cancel()
         app.state.interrupts.pop(run_id, None)
         # no artifacts on cancel; release lock
+        log_event("run.cancel", run_id=run_id, kind="cancel", reason=reason)
         await store.update_status(
             run_id, RunStatus.CANCELLED, reason, release_lock=True
         )
         await store.append_event(run_id, "run.cancelled", {"reason": reason})
         _publish(app, run_id, "run.cancelled", {"reason": reason})
+        log_event("run.cancelled", run_id=run_id, kind="cancelled", status="cancelled")
         return {"run_id": run_id, "status": "cancelled", "reason": reason}
 
     @app.post("/runs/{run_id}/retry")
+    @observe_endpoint("POST /runs/{run_id}/retry")
     async def retry_run(run_id: str, req: RetryRequest | None = None) -> dict[str, Any]:
         rec = await _get(store, run_id)
         req = req or RetryRequest()
@@ -541,6 +611,12 @@ def create_api_app(
                 "user": req.user,
                 "notes": req.notes,
             },
+        )
+        log_event(
+            "retry.retrigger",
+            run_id=run_id,
+            kind="retry",
+            status="retriggered",
         )
 
         # human re-trigger: release + re-acquire repo lock, re-drive
@@ -579,6 +655,7 @@ def create_api_app(
         }
 
     @app.get("/runs/{run_id}/artifacts")
+    @observe_endpoint("GET /runs/{run_id}/artifacts")
     async def run_artifacts(run_id: str) -> dict[str, Any]:
         await _get(store, run_id)
         root = app.state.artifacts_root / run_id
@@ -601,6 +678,13 @@ def create_api_app(
                 artifacts = {}
         except KeyError:
             artifacts = {}
+        log_event(
+            "artifacts.served",
+            run_id=run_id,
+            kind="artifacts",
+            count=len(items),
+            status=artifacts.get("status"),
+        )
         return {
             "run_id": run_id,
             "artifacts_root": str(root),
@@ -612,6 +696,7 @@ def create_api_app(
         }
 
     @app.get("/runs/{run_id}/evidence")
+    @observe_endpoint("GET /runs/{run_id}/evidence")
     async def run_evidence(run_id: str) -> dict[str, Any]:
         """Per-change evidence.json (sidecar artifact); non-silent + path-confined."""
         from app.contracts import Evidence as _Evidence
@@ -641,6 +726,7 @@ def create_api_app(
         }
 
     @app.get("/runs/{run_id}/patch", response_class=PlainTextResponse)
+    @observe_endpoint("GET /runs/{run_id}/patch")
     async def run_patch(run_id: str) -> PlainTextResponse:
         await _get(store, run_id)
         root = app.state.artifacts_root / run_id
@@ -720,6 +806,16 @@ def _confined_evidence_path(artifacts_root: str | Path, run_id: str) -> Path:
     return resolved
 
 
+def _safe_exception_run(run_id: str, msg: str) -> None:
+    """Guarded `logfire.exception` for `_drive`; scrubbed; never raises."""
+    try:
+        logfire.exception(
+            "run.error", run_id=run_id, kind="error", error=msg, _exc_info=False
+        )
+    except Exception:  # noqa: BLE001
+        return  # guarded; instrumentation never breaks a run; no silent swallow above
+
+
 # --- background graph driver -------------------------------------------------
 async def _drive(
     app: FastAPI,
@@ -733,6 +829,7 @@ async def _drive(
     toggles: CheckToggles | None = None,
 ) -> None:
     store: RunStore = app.state.store
+    log_event("drive.start", run_id=run_id, kind="drive", gate=gate)
     graph = _build(
         app,
         run_id,
@@ -765,6 +862,13 @@ async def _drive(
                 run_id, str(gate_name or "gate"), _jsonable(payload)
             )
             _publish(app, run_id, "gate.requested", {"gate": gate_name})
+            log_event(
+                "gate.requested",
+                run_id=run_id,
+                gate=gate_name,
+                kind="gate",
+                status="awaiting_approval",
+            )
             return  # awaiting approval; no terminal status; lock held
 
         status_raw = result.get("status")
@@ -780,8 +884,16 @@ async def _drive(
             run_id, "run.completed", {"status": status.value, "error": err}
         )
         _publish(app, run_id, "run.completed", {"status": status.value})
+        if status is RunStatus.CANCELLED:
+            log_event(
+                "run.cancelled", run_id=run_id, kind="cancelled", status="cancelled"
+            )
+        else:
+            log_event("run.completed", run_id=run_id, kind="run", status=status.value)
     except asyncio.CancelledError:
         # cancellation handled by cancel endpoint; don't silently mark success
+        # cancellation path still emits + closes spans; CancelledError re-raised
+        log_event("run.cancelled", run_id=run_id, kind="cancelled", status="cancelled")
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced, never silent
         from app.llm.scrub import scrub_secrets
@@ -790,13 +902,17 @@ async def _drive(
         await store.update_status(run_id, RunStatus.ERROR, msg, release_lock=True)
         await store.append_event(run_id, "run.error", {"error": msg})
         _publish(app, run_id, "run.error", {"error": msg})
+        log_event("run.error", run_id=run_id, kind="error", status="error", error=msg)
+        _safe_exception_run(run_id, msg)
     finally:
         app.state.tasks.pop(run_id, None)
+        log_event("drive.end", run_id=run_id, kind="drive")
 
 
 async def _harvest(app: FastAPI, run_id: str, result: dict[str, Any]) -> None:
     """Persist graph `events` to the event store (append-only)."""
     store: RunStore = app.state.store
+    log_event("harvest", run_id=run_id, kind="harvest")
     events = result.get("events") or []
     for ev in events:
         if isinstance(ev, dict):
@@ -827,6 +943,7 @@ def _build(
     toggles: CheckToggles,
 ) -> Any:
     store = app.state.store
+    log_event("build", run_id=run_id, kind="build")
     artifacts_root = app.state.artifacts_root
     if app.state.graph_factory is not None:
         return app.state.graph_factory(
