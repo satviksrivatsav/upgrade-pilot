@@ -1,6 +1,6 @@
 # Handoff — UpgradePilot
 
-**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `(Tasks 5 & 6 + final-review fixes; see `git rev-parse --short HEAD`)`
+**Repo:** `/home/satvik/Code/upgrade-pilot` **Branch:** `dev` **HEAD:** `9bfe75f`
 **Verify:** `cd backend && uv sync --extra native && uv run pytest -q` → **547 passed**; `uv run ruff check .` + `ruff format --check .` clean. No remote ops; no `.superpowers`; docs only `docs/{AGENTS,spec,plan,handoff}.md`. (baseline 523 + Task5 7 + Task6 12 + final-review fixes 5.)
 
 ## Immediate past — Tasks 5 & 6 (observability metrics)
@@ -13,7 +13,7 @@
 - `HttpMetricsMiddleware` (pure ASGI; `middleware.py` filled; `time.perf_counter`; `scope["route"].path` fallback `unmatched`; in_flight ±1; **never swallows**; `asyncio.CancelledError` re-raised; SSE-safe). Wired in `create_api_app` guarded; `_route_of` reused. **Modified** `app/api/app.py`, `app/observability/middleware.py`.
 **Test** `tests/observability/test_http_metrics.py`. **No locked-contract change.**
 
-### Task 6: Run/gate/retry/verification metrics + correlation (`commits 8222cfc..31caf71`)
+### Task 6: Run/gate/retry/verification metrics + correlation (`commits 8222cfc..9bfe75f`)
 **Produces:** `upgrade_pilot.runs.started`, `.completed`, `.failed`, `.cancelled`, `.active`; `upgrade_pilot.gate.requested`, `.resumed`; `upgrade_pilot.pre_existing.abort`, `.proceed`; `upgrade_pilot.retry.attempt`; `upgrade_pilot.verification.result`; `upgrade_pilot.graph.node.duration`.
 **Recorders:** `record_run_started`, `record_run_completed`, `record_run_failed`, `record_run_cancelled`, `record_run_active(delta)`, `record_gate_requested`, `record_gate_resumed`, `record_pre_existing`, `record_retry_attempt`, `record_verification`, `record_graph_node`.
 - attrs ONLY `status`, `gate`, `decision`, `kind`, `classification`; **never `run_id`/raw text**; in-process `set[run_id]` (`_ACTIVE_RUNS`/`_STARTED_RUNS`) + `_active_count` **only for gauge bookkeeping**, not metric attrs. `_STARTED_RUNS` prevents double-count on gate resume; active +1 on started, -1 on terminal, **returns to zero**; `_active_exit` guarded by `_ACTIVE_RUNS`.
@@ -37,7 +37,7 @@
 
 ## Completion
 - `Task 5: complete (commits e22df6f..8222cfc, review clean)`
-- `Task 6: complete (commits 8222cfc..31caf71, review clean)`
+- `Task 6: complete (commits 8222cfc..9bfe75f, review clean)`
 
 ## Immediate next
 Per `docs/plan.md`, **Task 7: LLM observability** (`app.observability.llm`, `app.llm` guarded hooks). Reuse Task 5/6 metric infra; `record_llm_call` etc. No locked-contract change. Update `docs/plan.md`+`docs/handoff.md` after.
