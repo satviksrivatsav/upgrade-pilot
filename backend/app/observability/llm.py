@@ -117,10 +117,13 @@ def _emit_metrics(name: str, **attrs: Any) -> None:
 # capture-payload flag
 # ---------------------------------------------------------------------------
 def _capture_payloads_enabled(flag: bool | None) -> bool:
-    if flag is not None:
-        return bool(flag)
-    val = os.environ.get(CAPTURE_PAYLOADS_ENV, "").strip().lower()
-    return val in {"1", "true", "yes", "on"}
+    try:
+        if flag is not None:
+            return bool(flag)
+        val = os.environ.get(CAPTURE_PAYLOADS_ENV, "").strip().lower()
+        return val in {"1", "true", "yes", "on"}
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -128,76 +131,94 @@ def _capture_payloads_enabled(flag: bool | None) -> bool:
 # ---------------------------------------------------------------------------
 def _unwrap(model: Any) -> Any:
     """Unwrap `RunnableWithFallbacks` to the inner model for identity reads."""
-    inner = getattr(model, "runnable", None)
-    if inner is not None and type(model).__name__ == "RunnableWithFallbacks":
-        return inner
-    return model
+    try:
+        inner = getattr(model, "runnable", None)
+        if inner is not None and type(model).__name__ == "RunnableWithFallbacks":
+            return inner
+        return model
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return model
 
 
 def _is_fallback_model(model: Any) -> bool:
-    if model is None:
+    try:
+        if model is None:
+            return False
+        if type(model).__name__ == "RunnableWithFallbacks":
+            return True
+        return bool(getattr(model, "fallbacks", None))
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
         return False
-    if type(model).__name__ == "RunnableWithFallbacks":
-        return True
-    return bool(getattr(model, "fallbacks", None))
 
 
 def provider_of(model: Any) -> str:
     """Provider/system name; `unknown` when not exposed. Never a key."""
-    m = _unwrap(model)
-    if m is None:
+    try:
+        m = _unwrap(model)
+        if m is None:
+            return UNKNOWN
+        for attr in ("provider", "provider_name", "_llm_type"):
+            v = getattr(m, attr, None)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
         return UNKNOWN
-    for attr in ("provider", "provider_name", "_llm_type"):
-        v = getattr(m, attr, None)
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-    return UNKNOWN
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return UNKNOWN
 
 
 def model_name_of(model: Any) -> str:
     """Model id/name; `unknown` when not exposed. Never a key."""
-    m = _unwrap(model)
-    if m is None:
+    try:
+        m = _unwrap(model)
+        if m is None:
+            return UNKNOWN
+        for attr in ("model", "model_name", "model_id"):
+            v = getattr(m, attr, None)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+            if v is not None and not isinstance(v, (dict, list, bool)):
+                s = str(v).strip()
+                if s:
+                    return s
+        name = getattr(m, "name", None)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        llm_type = getattr(m, "_llm_type", None)
+        if isinstance(llm_type, str) and llm_type.strip():
+            return llm_type.strip()
         return UNKNOWN
-    for attr in ("model", "model_name", "model_id"):
-        v = getattr(m, attr, None)
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-        if v is not None and not isinstance(v, (dict, list, bool)):
-            s = str(v).strip()
-            if s:
-                return s
-    name = getattr(m, "name", None)
-    if isinstance(name, str) and name.strip():
-        return name.strip()
-    llm_type = getattr(m, "_llm_type", None)
-    if isinstance(llm_type, str) and llm_type.strip():
-        return llm_type.strip()
-    return UNKNOWN
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return UNKNOWN
 
 
 def _agent_of(model: Any, agent: str | None) -> str:
-    if agent:
-        return str(agent)
-    v = getattr(_unwrap(model), "agent", None)
-    if isinstance(v, str) and v.strip():
-        return v.strip()
-    return UNKNOWN
+    try:
+        if agent:
+            return str(agent)
+        v = getattr(_unwrap(model), "agent", None)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+        return UNKNOWN
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return UNKNOWN
 
 
 def _schema_name(schema: Any) -> str:
-    if schema is None:
+    try:
+        if schema is None:
+            return UNKNOWN
+        name = getattr(schema, "__name__", None)
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        if isinstance(schema, Mapping):
+            title = schema.get("title") or schema.get("name")
+            if isinstance(title, str) and title.strip():
+                return title.strip()
+            if schema.get("type") == "object":
+                return "object"
         return UNKNOWN
-    name = getattr(schema, "__name__", None)
-    if isinstance(name, str) and name.strip():
-        return name.strip()
-    if isinstance(schema, Mapping):
-        title = schema.get("title") or schema.get("name")
-        if isinstance(title, str) and title.strip():
-            return title.strip()
-        if schema.get("type") == "object":
-            return "object"
-    return UNKNOWN
+    except Exception:  # noqa: BLE001 - instrumentation never breaks a call
+        return UNKNOWN
 
 
 # ---------------------------------------------------------------------------
@@ -411,6 +432,23 @@ class LLMSpan:
 # ---------------------------------------------------------------------------
 # trace_llm_call
 # ---------------------------------------------------------------------------
+def _null_llm_span(
+    *, operation: str, provider: str, model_name: str, agent: str, structured: bool
+) -> LLMSpan:
+    """No-op LLMSpan for instrumentation-setup-failure fallback. Never emits."""
+    return LLMSpan(
+        None,
+        operation=operation,
+        provider=provider,
+        model_name=model_name,
+        agent=agent,
+        structured=structured,
+        capture_payloads=False,
+        base_attrs={},
+        secrets=[],
+    )
+
+
 @contextlib.asynccontextmanager
 async def trace_llm_call(
     *,
@@ -437,54 +475,71 @@ async def trace_llm_call(
     `gen_ai.*` + `llm.*` attrs. Payloads only when capture_payloads on
     (scrubbed). Never reads/logs any API key. `app.llm` outputs unchanged.
     """
-    provider_name = provider or provider_of(model)
-    model_id = model_name or model_name_of(model)
-    agent_name = _agent_of(model, agent)
-    is_fallback = bool(fallback) if fallback is not None else _is_fallback_model(model)
-    capture = _capture_payloads_enabled(capture_payloads)
+    try:
+        provider_name = provider or provider_of(model)
+        model_id = model_name or model_name_of(model)
+        agent_name = _agent_of(model, agent)
+        is_fallback = (
+            bool(fallback) if fallback is not None else _is_fallback_model(model)
+        )
+        capture = _capture_payloads_enabled(capture_payloads)
 
-    base_attrs: dict[str, Any] = {
-        ATTR_GEN_AI_SYSTEM: provider_name,
-        ATTR_GEN_AI_MODEL: model_id,
-        ATTR_LLM_AGENT: agent_name,
-        ATTR_LLM_OPERATION: operation,
-        ATTR_LLM_STRUCTURED: bool(structured),
-        "gen_ai.operation.name": operation,
-        "llm.structured_method": structured_method or UNKNOWN,
-        "llm.schema": _schema_name(schema),
-        "gen_ai.request.max_tokens": max_tokens if max_tokens is not None else UNKNOWN,
-        "gen_ai.request.temperature": temperature
-        if temperature is not None
-        else UNKNOWN,
-        "llm.message_count": message_count if message_count is not None else UNKNOWN,
-        "llm.fallback": is_fallback,
-        "run_id": run_id or UNKNOWN,
-    }
-    base_attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
+        base_attrs: dict[str, Any] = {
+            ATTR_GEN_AI_SYSTEM: provider_name,
+            ATTR_GEN_AI_MODEL: model_id,
+            ATTR_LLM_AGENT: agent_name,
+            ATTR_LLM_OPERATION: operation,
+            ATTR_LLM_STRUCTURED: bool(structured),
+            "gen_ai.operation.name": operation,
+            "llm.structured_method": structured_method or UNKNOWN,
+            "llm.schema": _schema_name(schema),
+            "gen_ai.request.max_tokens": max_tokens
+            if max_tokens is not None
+            else UNKNOWN,
+            "gen_ai.request.temperature": temperature
+            if temperature is not None
+            else UNKNOWN,
+            "llm.message_count": message_count
+            if message_count is not None
+            else UNKNOWN,
+            "llm.fallback": is_fallback,
+            "run_id": run_id or UNKNOWN,
+        }
+        base_attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
 
-    if capture and prompt_messages is not None:
-        try:
-            from app.llm.scrub import scrub_messages
+        if capture and prompt_messages is not None:
+            try:
+                from app.llm.scrub import scrub_messages
 
-            scrubbed = scrub_messages(prompt_messages, secrets=secrets or [])
-            base_attrs["gen_ai.prompt"] = _scrub_text(json_dumps(scrubbed))
-        except Exception:  # noqa: BLE001
-            _safe_log("capture_prompt")
+                scrubbed = scrub_messages(prompt_messages, secrets=secrets or [])
+                base_attrs["gen_ai.prompt"] = _scrub_text(json_dumps(scrubbed))
+            except Exception:  # noqa: BLE001
+                _safe_log("capture_prompt")
 
-    span_name = f"llm.{operation}"
-    span = _open_span(span_name, base_attrs)
-    llm = LLMSpan(
-        span,
-        operation=operation,
-        provider=provider_name,
-        model_name=model_id,
-        agent=agent_name,
-        structured=bool(structured),
-        capture_payloads=capture,
-        base_attrs=base_attrs,
-        secrets=secrets,
-    )
-    llm.fallback = is_fallback
+        span_name = f"llm.{operation}"
+        span = _open_span(span_name, base_attrs)
+        llm = LLMSpan(
+            span,
+            operation=operation,
+            provider=provider_name,
+            model_name=model_id,
+            agent=agent_name,
+            structured=bool(structured),
+            capture_payloads=capture,
+            base_attrs=base_attrs,
+            secrets=secrets,
+        )
+        llm.fallback = is_fallback
+    except Exception:  # noqa: BLE001 - instrumentation setup never breaks a call
+        _safe_log("trace_llm_call_setup")
+        yield _null_llm_span(
+            operation=operation,
+            provider=provider or UNKNOWN,
+            model_name=model_name or UNKNOWN,
+            agent=agent or UNKNOWN,
+            structured=bool(structured),
+        )
+        return
 
     try:
         yield llm
@@ -527,19 +582,24 @@ async def trace_retry_attempt(
     `attempt` 0-based. `retryable` whether this attempt's error is retryable.
     `CancelledError` not swallowed; span always closed.
     """
-    provider_name = provider or provider_of(model)
-    model_id = model_name or model_name_of(model)
-    attrs: dict[str, Any] = {
-        ATTR_GEN_AI_SYSTEM: provider_name,
-        ATTR_GEN_AI_MODEL: model_id,
-        ATTR_LLM_OPERATION: operation,
-        "gen_ai.operation.name": operation,
-        "llm.retry.attempt": int(attempt),
-        "llm.retry.retryable": UNKNOWN if retryable is None else bool(retryable),
-        "run_id": run_id or UNKNOWN,
-    }
-    attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
-    span = _open_span("llm.retry.attempt", attrs)
+    span = None
+    try:
+        provider_name = provider or provider_of(model)
+        model_id = model_name or model_name_of(model)
+        attrs: dict[str, Any] = {
+            ATTR_GEN_AI_SYSTEM: provider_name,
+            ATTR_GEN_AI_MODEL: model_id,
+            ATTR_LLM_OPERATION: operation,
+            "gen_ai.operation.name": operation,
+            "llm.retry.attempt": int(attempt),
+            "llm.retry.retryable": UNKNOWN if retryable is None else bool(retryable),
+            "run_id": run_id or UNKNOWN,
+        }
+        attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
+        span = _open_span("llm.retry.attempt", attrs)
+    except Exception:  # noqa: BLE001 - instrumentation setup never breaks a call
+        _safe_log("trace_retry_attempt_setup")
+        span = None
     try:
         yield
     except asyncio.CancelledError:
@@ -676,52 +736,69 @@ def trace_llm_call_sync(
     **extra_attrs: Any,
 ):
     """Sync CM variant of `trace_llm_call` (for `complete_sync`). Guarded."""
-    provider_name = provider or provider_of(model)
-    model_id = model_name or model_name_of(model)
-    agent_name = _agent_of(model, agent)
-    is_fallback = bool(fallback) if fallback is not None else _is_fallback_model(model)
-    capture = _capture_payloads_enabled(capture_payloads)
+    try:
+        provider_name = provider or provider_of(model)
+        model_id = model_name or model_name_of(model)
+        agent_name = _agent_of(model, agent)
+        is_fallback = (
+            bool(fallback) if fallback is not None else _is_fallback_model(model)
+        )
+        capture = _capture_payloads_enabled(capture_payloads)
 
-    base_attrs: dict[str, Any] = {
-        ATTR_GEN_AI_SYSTEM: provider_name,
-        ATTR_GEN_AI_MODEL: model_id,
-        ATTR_LLM_AGENT: agent_name,
-        ATTR_LLM_OPERATION: operation,
-        ATTR_LLM_STRUCTURED: bool(structured),
-        "gen_ai.operation.name": operation,
-        "llm.structured_method": structured_method or UNKNOWN,
-        "llm.schema": _schema_name(schema),
-        "gen_ai.request.max_tokens": max_tokens if max_tokens is not None else UNKNOWN,
-        "gen_ai.request.temperature": temperature
-        if temperature is not None
-        else UNKNOWN,
-        "llm.message_count": message_count if message_count is not None else UNKNOWN,
-        "llm.fallback": is_fallback,
-        "run_id": run_id or UNKNOWN,
-    }
-    base_attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
-    if capture and prompt_messages is not None:
-        try:
-            from app.llm.scrub import scrub_messages
+        base_attrs: dict[str, Any] = {
+            ATTR_GEN_AI_SYSTEM: provider_name,
+            ATTR_GEN_AI_MODEL: model_id,
+            ATTR_LLM_AGENT: agent_name,
+            ATTR_LLM_OPERATION: operation,
+            ATTR_LLM_STRUCTURED: bool(structured),
+            "gen_ai.operation.name": operation,
+            "llm.structured_method": structured_method or UNKNOWN,
+            "llm.schema": _schema_name(schema),
+            "gen_ai.request.max_tokens": max_tokens
+            if max_tokens is not None
+            else UNKNOWN,
+            "gen_ai.request.temperature": temperature
+            if temperature is not None
+            else UNKNOWN,
+            "llm.message_count": message_count
+            if message_count is not None
+            else UNKNOWN,
+            "llm.fallback": is_fallback,
+            "run_id": run_id or UNKNOWN,
+        }
+        base_attrs.update({k: _scrub(v) for k, v in extra_attrs.items()})
+        if capture and prompt_messages is not None:
+            try:
+                from app.llm.scrub import scrub_messages
 
-            scrubbed = scrub_messages(prompt_messages, secrets=secrets or [])
-            base_attrs["gen_ai.prompt"] = _scrub_text(json_dumps(scrubbed))
-        except Exception:  # noqa: BLE001
-            _safe_log("capture_prompt")
+                scrubbed = scrub_messages(prompt_messages, secrets=secrets or [])
+                base_attrs["gen_ai.prompt"] = _scrub_text(json_dumps(scrubbed))
+            except Exception:  # noqa: BLE001
+                _safe_log("capture_prompt")
 
-    span = _open_span(f"llm.{operation}", base_attrs)
-    llm = LLMSpan(
-        span,
-        operation=operation,
-        provider=provider_name,
-        model_name=model_id,
-        agent=agent_name,
-        structured=bool(structured),
-        capture_payloads=capture,
-        base_attrs=base_attrs,
-        secrets=secrets,
-    )
-    llm.fallback = is_fallback
+        span = _open_span(f"llm.{operation}", base_attrs)
+        llm = LLMSpan(
+            span,
+            operation=operation,
+            provider=provider_name,
+            model_name=model_id,
+            agent=agent_name,
+            structured=bool(structured),
+            capture_payloads=capture,
+            base_attrs=base_attrs,
+            secrets=secrets,
+        )
+        llm.fallback = is_fallback
+    except Exception:  # noqa: BLE001 - instrumentation setup never breaks a call
+        _safe_log("trace_llm_call_sync_setup")
+        yield _null_llm_span(
+            operation=operation,
+            provider=provider or UNKNOWN,
+            model_name=model_name or UNKNOWN,
+            agent=agent or UNKNOWN,
+            structured=bool(structured),
+        )
+        return
     try:
         yield llm
     except Exception as exc:

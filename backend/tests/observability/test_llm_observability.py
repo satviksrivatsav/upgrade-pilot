@@ -361,3 +361,29 @@ async def test_guarded_observability_never_breaks_call(capfire, monkeypatch) -> 
     model = FakeChatModel(message="still-works")
     # observability blowing up must not break the LLM call
     assert await complete(model, "hi", max_retries=0) == "still-works"
+
+
+# --- Important review finding: instrumentation never breaks a call ----------
+async def test_instrumentation_failure_never_breaks_call(capfire) -> None:
+    """A pathological model attr must not break complete / trigger retry."""
+
+    class _BadStr:
+        def __str__(self):
+            raise RuntimeError("boom __str__")
+
+    model = FakeChatModel(message="ok")
+    object.__setattr__(model, "model", _BadStr())
+    # model name extraction must not raise; no spurious retry; output unchanged
+    assert await complete(model, "hi", max_retries=0) == "ok"
+    assert model.call_count == 1  # ainvoke called exactly once
+
+
+async def test_trace_retry_attempt_setup_failure_does_not_raise(capfire) -> None:
+    class _BadStr:
+        def __str__(self):
+            raise RuntimeError("boom __str__")
+
+    ran = False
+    async with trace_retry_attempt(0, model=_BadStr()):  # type: ignore[arg-type]
+        ran = True
+    assert ran
