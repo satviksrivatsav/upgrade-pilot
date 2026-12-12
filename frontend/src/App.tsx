@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { currentVersion, inspectRepo, listAvailableChecks, listLibraries, listVersions, startRun } from './lib/api'
+import type { RepoInfo } from './lib/api'
 import { conditionalChecks, type CheckKind, type CheckToggles } from './lib/checks'
 import { ConfirmationModal } from './modals/ConfirmationModal'
 import { RunView } from './components/RunView'
@@ -25,8 +26,10 @@ function isValidManualTarget(raw: string, current: string): boolean {
 
 function App() {
   const [repoPath, setRepoPath] = useState('')
+  const [monoRepo, setMonoRepo] = useState(false)
   const [repoId, setRepoId] = useState<string | null>(null)
   const [repoName, setRepoName] = useState('')
+  const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null)
   const [branches, setBranches] = useState<string[]>([])
   const [baseBranch, setBaseBranch] = useState('')
   const [libraries, setLibraries] = useState<string[]>([])
@@ -52,9 +55,10 @@ function App() {
     setChecksWarning(null)
     setBusy(true)
     try {
-      const info = await inspectRepo(repoPath.trim())
+      const info = await inspectRepo(repoPath.trim(), monoRepo)
       setRepoId(info.id)
       setRepoName(info.path)
+      setRepoInfo(info)
       const nextBranches = info.branches ?? []
       setBranches(nextBranches)
       setBaseBranch(info.current_branch || info.main_branch || nextBranches[0] || '')
@@ -87,7 +91,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [repoPath])
+  }, [repoPath, monoRepo])
 
   // pick library -> auto-fetch current + available target versions
   useEffect(() => {
@@ -189,10 +193,25 @@ function App() {
           <button type="button" onClick={onInspect} disabled={!repoPath.trim() || busy}>
             Inspect
           </button>
+          <label style={{ marginLeft: 12 }}>
+            <input
+              id="mono-repo"
+              type="checkbox"
+              checked={monoRepo}
+              onChange={(e) => setMonoRepo(e.target.checked)}
+            />
+            &nbsp;Mono repo
+          </label>
         </div>
-        {repoId && (
+        {repoId && repoInfo && (
           <p className="hint">
-            ✓ uv project (git, clean working tree): <code>{repoName}</code>
+            ✓ uv project (git, clean working tree):
+            <code>{repoName}</code>
+            {repoInfo.mono_repo && (
+              <span>
+                &nbsp;→ using sub-repo: <code>{repoInfo.sub_repo_path}</code>
+              </span>
+            )}
           </p>
         )}
       </section>

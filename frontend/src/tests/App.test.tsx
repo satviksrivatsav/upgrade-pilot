@@ -193,4 +193,42 @@ describe('App repo picker + version selection', () => {
     await screen.findByRole('dialog')
     expect(screen.getByRole('button', { name: /confirm downgrade/i })).toBeTruthy()
   })
+
+  it('mono toggle sends mono_repo: true and shows the sub-repo hint', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: (u) => u.includes('/repos/inspect'),
+        json: { ...REPO, mono_repo: true, sub_repo_path: '/tmp/x/backend' },
+      },
+    ])
+    render(<App />)
+    // toggle Mono repo on
+    fireEvent.click(screen.getByLabelText(/mono repo/i))
+    await inspectRepo()
+    const call = fetchMock.mock.calls.find(
+      ([u]) => typeof u === 'string' && u.includes('/repos/inspect'),
+    )
+    expect(call).toBeTruthy()
+    const body = JSON.parse((call![1] as RequestInit).body as string)
+    expect(body.mono_repo).toBe(true)
+    expect(screen.getByText(/using sub-repo:/i)).toBeTruthy()
+    expect(screen.getByText('/tmp/x/backend')).toBeTruthy()
+  })
+
+  it('mono toggle off sends mono_repo: false by default', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: (u) => u.includes('/repos/inspect'),
+        json: { ...REPO, mono_repo: false, sub_repo_path: '' },
+      },
+    ])
+    render(<App />)
+    await inspectRepo()
+    const call = fetchMock.mock.calls.find(
+      ([u]) => typeof u === 'string' && u.includes('/repos/inspect'),
+    )
+    expect(call).toBeTruthy()
+    const body = JSON.parse((call![1] as RequestInit).body as string)
+    expect(body.mono_repo).toBe(false)
+  })
 })

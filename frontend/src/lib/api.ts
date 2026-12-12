@@ -13,6 +13,10 @@ export interface RepoInfo {
   current_branch: string
   branches: string[]
   libraries: string[]
+  /** Whether sub-repo (monorepo) discovery was used. */
+  mono_repo?: boolean
+  /** Absolute resolved path of the discovered sub-repo (when mono_repo). */
+  sub_repo_path?: string
 }
 
 export interface VersionsResponse {
@@ -60,8 +64,14 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   return (await resp.json()) as T
 }
 
-export async function inspectRepo(path: string): Promise<RepoInfo> {
-  return req<RepoInfo>('/repos/inspect', { method: 'POST', body: JSON.stringify({ path }) })
+export async function inspectRepo(
+  path: string,
+  mono_repo = false
+): Promise<RepoInfo> {
+  return req<RepoInfo>('/repos/inspect', {
+    method: 'POST',
+    body: JSON.stringify({ path, mono_repo }),
+  })
 }
 
 export async function listAvailableChecks(repoId: string): Promise<CheckKind[]> {
