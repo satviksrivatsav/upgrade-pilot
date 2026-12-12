@@ -152,12 +152,12 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: Tasks 1–4.
 - Produces: end-to-end confidence a mono repo (root not uv-managed, one backend/ subdir with pyproject.toml+uv.lock) inspects → validates → runs targeting the sub-repo; spec invariants confirmed.
 
-- [ ] **Step 1: Write/extend an e2e-ish integration test** (backend `tests/api/` or `tests/e2e/`): create tmp monorepo (root git, not uv; `backend/` subdir with `pyproject.toml`+`uv.lock`+a dep), POST `/repos/inspect` with `mono_repo:true`, assert 200 + `sub_repo_path`; POST `/runs` against that repo_id, assert run record `repo_path` = sub-repo path; no remote ops.
-- [ ] **Step 2: Run** → FAIL (end-to-end path not yet connected), then PASS after Tasks 1–4.
-- [ ] **Step 3: Implement docs** `README.md`/`backend/README.md`/`frontend/README.md`: "Mono repo" toggle subsection — opt-in, discovers subdirectory with pyproject.toml+uv.lock, validates sub-repo, git root stays repo for git ops, uv ops target sub-repo; non-goals list.
-- [ ] **Step 4: Verify** `cd backend && uv run pytest -q` (all pass); `uv run ruff check .`; `ruff format --check .`; `cd frontend && npm test` + `npm run lint` + `npm run build`.
-- [ ] **Step 5: Verify invariants** `git diff -- docs/spec.md` shows §1–§14 byte-identical, only §15 appended; no `app.contracts`/API contract/pipeline/status/gate/`app.llm` change; no secret/token in diff; no junk folders; no remote ops.
-- [ ] **Step 6: Commit** locally; update `docs/handoff.md` ledger and append `Task 5: complete (commits <base7>..<head7>, review clean)`. No push/merge/PR.
+- [x] **Step 1: Write/extend an e2e-ish integration test** — satisfied by `backend/tests/api/test_monorepo_runs.py::test_run_store_records_subrepo_path`: tmp monorepo (root git not uv; `backend/` subdir with pyproject.toml+uv.lock+dep), POST `/repos/inspect` mono_repo:true → 200 + `sub_repo_path`; POST `/runs` → run record `repo_path` = sub-repo path; no remote ops.
+- [x] **Step 2: Run** → PASS (end-to-end path connected via Tasks 1–4).
+- [x] **Step 3: Implement docs** `README.md`/`backend/README.md`/`frontend/README.md`: "Mono repo" toggle subsection — opt-in, discovers subdirectory with pyproject.toml+uv.lock, validates sub-repo, git root stays repo for git ops, uv ops target sub-repo; non-goals list.
+- [x] **Step 4: Verify** `cd backend && uv run pytest -q` **630 passed**; `uv run ruff check .` clean; `ruff format --check .` clean for all monorepo files (3 pre-existing unformatted files left untouched); `cd frontend && npm test` **39/39** + `npm run lint` clean + `npm run build` ✓.
+- [x] **Step 5: Verify invariants** `git diff -- docs/spec.md` empty (§1–§14 byte-identical, only §15 appended, committed); no `app.contracts`/API contract/pipeline/status/gate/`app.llm` change; no secret/token in diff; no junk folders (no `.superpowers`/`.worktrees`/root scratch); no remote ops.
+- [x] **Step 6: Commit** locally; update `docs/handoff.md` ledger and append `Task 5: complete (commits <base7>..<head7>, review clean)`. Commits `f7010ff..d0ebf2c`. No push/merge/PR.
 
 **Ruling:** e2e integration proves the root→sub-repo split works end to end; invariant check guards the locked spec. Cost of skipping is unverified "done".
 
