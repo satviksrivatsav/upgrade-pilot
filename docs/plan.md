@@ -92,11 +92,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: `inspect_repo(path, mono_repo)`, `RepoInspectRequest`, `RepoInfoResponse`.
 - Produces: `repos_inspect` passes `req.mono_repo` to `inspect_repo`; stores `mono_repo`/`sub_repo_path` in `app.state.repos[repo_id]`; returns `RepoInfoResponse` with `mono_repo`/`sub_repo_path` populated; `GET /repos/{id}/libraries` and `GET /libraries/{dep}/current` use the stored resolved path (sub-repo when mono).
 
-- [ ] **Step 1: Write the failing test** `backend/tests/api/test_monorepo_inspect.py`: `test_inspect_mono_repo_true_finds_subrepo` (TestClient POST with `{"path": root, "mono_repo": true}` → 200, `mono_repo=true`, `sub_repo_path` set, `path` = sub-repo); `test_inspect_mono_repo_false_root_validates` (default, root uv project → `mono_repo=false`, `sub_repo_path=""`); `test_inspect_mono_repo_root_not_uv_but_subrepo_is` → 200 with sub-repo; `test_inspect_mono_repo_no_subrepo` → 400 clear error; `test_stored_rec_has_mono_repo_and_sub_repo_path` (check `app.state.repos`). Use tmp repos + override `app.state.repos`/dependency as existing api tests do.
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** in `repos_inspect`: `info = inspect_repo(req.path, mono_repo=req.mono_repo)`; build `rec` including `"mono_repo": info.mono_repo`-style (carry via RepoInfo or a parallel dict) and `"sub_repo_path"`; return `RepoInfoResponse(**rec)`. `RepoInfo` doesn't carry mono fields, so store `mono_repo`/`sub_repo_path` in the `rec` dict and map into `RepoInfoResponse`.
-- [ ] **Step 4: Run** → PASS; existing api tests still pass; `uv run ruff check app/api tests/api`.
-- [ ] **Step 5: Commit** locally; update `docs/handoff.md` ledger.
+- [x] **Step 1: Write the failing test** `backend/tests/api/test_monorepo_inspect.py`: `test_inspect_mono_repo_true_finds_subrepo` (TestClient POST with `{"path": root, "mono_repo": true}` → 200, `mono_repo=true`, `sub_repo_path` set, `path` = sub-repo); `test_inspect_mono_repo_false_root_validates` (default, root uv project → `mono_repo=false`, `sub_repo_path=""`); `test_inspect_mono_repo_root_not_uv_but_subrepo_is` → 200 with sub-repo; `test_inspect_mono_repo_no_subrepo` → 400 clear error; `test_stored_rec_has_mono_repo_and_sub_repo_path` (check `app.state.repos`). Use tmp repos + `create_api_app` + httpx ASGI client as existing api tests do.
+- [x] **Step 2: Run** → FAIL (4 of 5; `repos_inspect` didn't pass `mono_repo`).
+- [x] **Step 3: Implement** in `repos_inspect`: `info = inspect_repo(req.path, mono_repo=req.mono_repo)`; build `rec` including `"mono_repo": req.mono_repo` and `"sub_repo_path": path if req.mono_repo else ""`; return `RepoInfoResponse(**rec)`. `RepoInfo` doesn't carry mono fields, so store `mono_repo`/`sub_repo_path` in the `rec` dict and map into `RepoInfoResponse`. `repos_libraries`/`library_current` already use `rec["path"]` (sub-repo when mono).
+- [x] **Step 4: Run** → PASS; existing api tests still pass; `uv run ruff check app/api tests/api`.
+- [x] **Step 5: Commit** locally; update `docs/handoff.md` ledger. Commits `d262978..fc09c7b`.
 
 **Ruling:** store `mono_repo`/`sub_repo_path` in the per-repo record so downstream endpoints (`/runs`, current-version) reuse the resolved sub-repo path without re-discovery. Cost of forgetting is `/runs` targeting the root again.
 
