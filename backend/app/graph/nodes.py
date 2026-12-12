@@ -184,24 +184,27 @@ def make_nodes(deps: GraphDeps) -> dict[str, Any]:
         run_id = get(state, "run_id", "") or "run"
         dep = get(state, "dep", "")
         info = deps.validate_fn(repo_path)
+        base = get(state, "worktree_base", "") or info.main_branch or "main"
         wt = deps.create_worktree_fn(
             info,
             run_id,
             dep,
             get(state, "from_version", ""),
             get(state, "to_version", ""),
-            base="main",
+            base=base,
             settings=deps.settings,
         )
         update = {
             "current_node": "validate",
             "worktree_path": str(wt.path),
             "worktree_branch": wt.branch,
-            "worktree_base": wt.base or "main",
+            "worktree_base": wt.base or base,
             "worktree_commit": wt.commit or "",
             "worktree_repo_head": wt.repo.head or info.head or "",
             "events": _event(
-                state, "validate", {"worktree": str(wt.path), "branch": wt.branch}
+                state,
+                "validate",
+                {"worktree": str(wt.path), "branch": wt.branch, "base": wt.base or base},
             ),
         }
         await _persist(state, "validate", update, run_id)

@@ -21,7 +21,7 @@ from pydantic import Field
 
 from app.contracts import RunState
 
-WORKTREE_BASE = "main"
+WORKTREE_BASE = ""  # selected local base branch; empty means "resolve from repo"
 
 
 class GraphState(RunState):

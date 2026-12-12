@@ -13,11 +13,12 @@ A **standalone service** (FastAPI backend + React/TS frontend, built in `upgrade
 
 ## 2. Inputs & version selection flow
 
-1. **Pick local repo path** → validated: is git, has `main`, **clean**, uv-managed Python, clear errors.
-2. **Pick library** from declared deps (`pyproject.toml` + `uv.lock`, all groups; extras marked; already-at-target marked).
-3. **Current version auto-fetched** (lockfile + manifest, validated); **no manual current input**.
-4. **Target** = **dropdown of fetched available versions** (project's configured package index) **+ manual-entry option** (validated); **no clone URLs**.
-5. **Confirmation modal labels upgrade vs. downgrade** → confirm starts run.
+1. **Pick local repo path** → validated: is git, uv-managed Python, has local branches, **clean working tree** (no uncommitted/untracked files), clear errors.
+2. **Pick a local base branch** (local branches only; default: the currently checked-out branch when available, else a local `main`/other local branch) → the run is based on that selected branch (never hardcoded to `main`).
+3. **Pick library** from declared deps (`pyproject.toml` + `uv.lock`, all groups; extras marked; already-at-target marked).
+4. **Current version auto-fetched** (lockfile + manifest, validated); **no manual current input**.
+5. **Target** = **dropdown of fetched available versions** (project's configured package index) **+ manual-entry option** (validated); **no clone URLs**.
+6. **Confirmation modal labels upgrade vs. downgrade** → confirm starts run.
 
 ## 3. Pipeline (exact order)
 
@@ -59,7 +60,7 @@ Contracts:
 
 ## 7. Verification & success (Q3/Q8/Q11/Q11.1 + toggles)
 
-- **Baseline** on unmodified `main` in worktree; run checks; record results.
+- **Baseline** on the unmodified selected local base branch in a worktree; run checks; record results.
 - **Original test suite byte-identical** (existing tests never modified/deleted); **pass on target**; **no regressions vs. baseline**; baseline-green stays green.
 - **Q11**: pre-existing listed + warning label; **not blocking**; **not counted as regression**; accurate reporting; we are responsible; never hidden/disclaimed.
 - **Pre-existing-failures modal** (warn list; abort→cancel; proceed→continue); **persistent warning label always**; proceeding yields **`success-with-warnings`**.
@@ -73,7 +74,7 @@ Contracts:
 
 ## 9. Isolation & git safety (Q6/QA5)
 
-- `git worktree` off **`main`**; **clean main** required; **no push, no merge, no history rewrite**; original tree untouched.
+- `git worktree` off the **selected local base branch**; **clean working tree** required; **no push, no merge, no history rewrite**; original checkout untouched.
 - Branch `upgrade-pilot/<dep>-<from>-to-<to>-<runid>`; worktree under temp; per-repo lock; keep worktree+branch for review; cleanup on request; no remote fetch (unless configured).
 
 ## 10. uv mechanics (QA7/QA12)

@@ -18,8 +18,10 @@ class RepoInspectRequest(_Base):
 class RepoInfoResponse(_Base):
     id: str
     path: str
-    main_branch: str = "main"
+    main_branch: str = ""  # compat: default base branch
     head: str = ""
+    current_branch: str = ""
+    branches: list[str] = Field(default_factory=list)
     libraries: list[str] = Field(default_factory=list)
 
 
@@ -66,6 +68,7 @@ class RunCreateRequest(_Base):
     retry_budget: int | None = None
     evidence_loop_budget: int | None = None
     confirmation: SelectionConfirmation | None = None
+    base_branch: str | None = None
 
 
 class ApprovalRequest(_Base):

@@ -11,7 +11,7 @@ from app.gitwork.errors import GitError, UnsafeOperationError, WorktreeError
 from app.gitwork.locks import repo_lock
 from app.gitwork.models import CleanupResult, RepoInfo, Worktree
 from app.gitwork.names import branch_name, validate_run_id
-from app.gitwork.validate import MAIN, validate_repo
+from app.gitwork.validate import validate_repo
 
 _HEX_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
@@ -33,7 +33,7 @@ def _resolve_base(info: RepoInfo, base: str) -> str:
     """
     if not base or base.startswith("-"):
         raise WorktreeError(
-            f"invalid base {base!r}: expected 'main' or a commit sha, not an option"
+            f"invalid base {base!r}: expected a local branch name or a commit sha, not an option"
         )
     valid_ref = (
         gitcmd.run_git(
@@ -102,11 +102,19 @@ def create_worktree(
     dep: str,
     from_version: str,
     to_version: str,
-    base: str = MAIN,
+    base: str = "",
     *,
     settings: Settings | None = None,
 ) -> Worktree:
-    """Add a fresh worktree off a local ``main`` ref; no fetch, push or merge."""
+    """Add a fresh worktree off a selected local base ref; no fetch/push/merge."""
+    if isinstance(repo, RepoInfo):
+        info = repo
+    else:
+        info = validate_repo(repo)
+    if not base:
+        base = info.main_branch or (info.branches[0] if info.branches else "")
+    if not base:
+        raise WorktreeError("no base branch selected or available")
     info = validate_repo(repo.path if isinstance(repo, RepoInfo) else repo)
     run_id = validate_run_id(run_id)
     branch = branch_name(run_id, dep, from_version, to_version)

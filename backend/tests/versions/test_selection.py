@@ -119,6 +119,8 @@ def project(repo: Path) -> Path:
 def test_inspect_repo_returns_repo_info(repo: Path) -> None:
     info = inspect_repo(repo)
     assert info.main_branch == "main"
+    assert info.current_branch == "main"
+    assert info.branches == ("main",)
     assert info.head
 
 

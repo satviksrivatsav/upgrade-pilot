@@ -32,7 +32,7 @@ function mockFetch(routes: MockRoute[]) {
   return fn
 }
 
-const REPO = { id: 'repo1', path: '/tmp/x', main_branch: 'main', head: 'abc', libraries: ['pydantic', 'httpx'] }
+const REPO = { id: 'repo1', path: '/tmp/x', main_branch: 'main', current_branch: 'main', branches: ['main', 'dev'], head: 'abc', libraries: ['pydantic', 'httpx'] }
 
 function baseRoutes(extra: MockRoute[] = []): MockRoute[] {
   return [
@@ -76,6 +76,11 @@ describe('App repo picker + version selection', () => {
     mockFetch(baseRoutes())
     render(<App />)
     await inspectRepo()
+    // base branch selectable (never hardcoded)
+    const base = screen.getByLabelText(/base branch/i) as HTMLSelectElement
+    expect(Array.from(base.options).map((o) => o.value)).toContain('main')
+    expect(Array.from(base.options).map((o) => o.value)).toContain('dev')
+    expect(base.value).toBe('main')
     await selectLibrary('pydantic')
     await screen.findByLabelText(/current version/i)
     expect(screen.getByLabelText(/current version/i).textContent).toMatch(/1\.0\.0/)
@@ -172,6 +177,7 @@ describe('App repo picker + version selection', () => {
     expect(body.direction).toBe('upgrade')
     expect(body.confirmation).toMatchObject({ dep: 'pydantic', from_version: '1.0.0', to_version: '2.0.0', direction: 'upgrade' })
     expect(body.toggles).toBeTruthy()
+    expect(body.base_branch).toBe('main')
   })
 
   it('labels a downgrade in the modal for an older target', async () => {

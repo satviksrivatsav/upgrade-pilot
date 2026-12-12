@@ -8,16 +8,18 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class RepoInfo:
-    """A validated local repository (top level, ``main`` ref, clean tree)."""
+    """A validated local uv git repository (clean working tree)."""
 
     path: Path
-    main_branch: str = "main"
+    main_branch: str = ""  # compat: default base branch (never hardcoded)
     head: str = ""
+    current_branch: str = ""
+    branches: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Worktree:
-    """An isolated worktree created off ``main`` for one run."""
+    """An isolated worktree created off a selected local base branch for one run."""
 
     path: Path
     repo: RepoInfo

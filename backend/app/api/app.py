@@ -110,6 +110,8 @@ def create_api_app(
             "path": path,
             "main_branch": info.main_branch,
             "head": info.head,
+            "current_branch": info.current_branch,
+            "branches": list(info.branches),
             "libraries": libraries,
         }
         app.state.repos[repo_id] = rec
@@ -285,6 +287,32 @@ def create_api_app(
             )
         log_event("run.lock.acquired", repo_path=repo_path, run_id=run_id, kind="lock")
 
+        # base branch: explicit selection wins; default to inspected/current branch
+        repo_rec = app.state.repos.get(req.repo_id) if req.repo_id else None
+        known_branches = list((repo_rec or {}).get("branches") or [])
+        base_branch = (req.base_branch or "").strip() or str(
+            (repo_rec or {}).get("current_branch")
+            or (repo_rec or {}).get("main_branch")
+            or ""
+        )
+        if not base_branch:
+            # repo_path-only callers: resolve default from the repo (no silent fallback)
+            try:
+                from app.versions import inspect_repo as _inspect_repo
+
+                info = _inspect_repo(repo_path)
+                known_branches = known_branches or list(info.branches)
+                base_branch = info.current_branch or info.main_branch
+            except Exception as exc:
+                raise HTTPException(status_code=422, detail=f"base_branch required: {exc}") from exc
+        if known_branches and base_branch not in known_branches:
+            raise HTTPException(
+                status_code=422,
+                detail=f"base_branch {base_branch!r} is not a known local branch",
+            )
+        if not base_branch:
+            raise HTTPException(status_code=422, detail="base_branch is required")
+
         record = await store.create_run(
             repo_path,
             dep,
@@ -310,6 +338,7 @@ def create_api_app(
                 "to_version": to_version,
                 "direction": computed.value,
                 "toggles": toggles.model_dump(mode="json"),
+                "base_branch": base_branch,
             },
         )
         log_event(
@@ -320,6 +349,7 @@ def create_api_app(
             from_version=from_version,
             to_version=to_version,
             direction=computed.value,
+            base_branch=base_branch,
             kind="run",
         )
 
@@ -331,6 +361,7 @@ def create_api_app(
             "to_version": to_version,
             "direction": computed,
             "toggles": toggles.model_dump(mode="json"),
+            "worktree_base": base_branch,
         }
         task = asyncio.create_task(
             _drive(

@@ -27,6 +27,8 @@ function App() {
   const [repoPath, setRepoPath] = useState('')
   const [repoId, setRepoId] = useState<string | null>(null)
   const [repoName, setRepoName] = useState('')
+  const [branches, setBranches] = useState<string[]>([])
+  const [baseBranch, setBaseBranch] = useState('')
   const [libraries, setLibraries] = useState<string[]>([])
   const [dep, setDep] = useState('')
 
@@ -53,6 +55,9 @@ function App() {
       const info = await inspectRepo(repoPath.trim())
       setRepoId(info.id)
       setRepoName(info.path)
+      const nextBranches = info.branches ?? []
+      setBranches(nextBranches)
+      setBaseBranch(info.current_branch || info.main_branch || nextBranches[0] || '')
       // library dropdown from GET /repos/{id}/libraries (fall back to inspect list)
       let libs = info.libraries ?? []
       try {
@@ -124,7 +129,7 @@ function App() {
 
   const shownChecks = useMemo(() => conditionalChecks(availableChecks), [availableChecks])
 
-  const canReview = Boolean(repoId && dep && current && targetValid)
+  const canReview = Boolean(repoId && baseBranch && dep && current && targetValid)
 
   const toggles = useMemo<CheckToggles>(() => {
     const enabled = new Set(shownChecks.filter((c) => checks[c]))
@@ -141,7 +146,7 @@ function App() {
   }, [shownChecks, checks, addTests])
 
   const onConfirm = useCallback(async () => {
-    if (!repoId || !dep || !current || !target || !dir || dir === 'same') return
+    if (!repoId || !baseBranch || !dep || !current || !target || !dir || dir === 'same') return
     setShowModal(false)
     setError(null)
     setBusy(true)
@@ -156,6 +161,7 @@ function App() {
         confirmation: { dep, from_version: current, to_version: target, direction: dir },
         toggles,
         add_tests: addTests,
+        base_branch: baseBranch,
       })
       setStarted(run.run_id)
     } catch (e) {
@@ -186,13 +192,30 @@ function App() {
         </div>
         {repoId && (
           <p className="hint">
-            ✓ uv project (git, clean <code>main</code>): <code>{repoName}</code>
+            ✓ uv project (git, clean working tree): <code>{repoName}</code>
           </p>
         )}
       </section>
 
       {repoId && (
         <section className="panel" aria-label="Selection">
+          <label htmlFor="base-branch">Base branch</label>
+          <select
+            id="base-branch"
+            aria-label="Base branch"
+            value={baseBranch}
+            onChange={(e) => setBaseBranch(e.target.value)}
+          >
+            <option value="" disabled>
+              Choose a base branch…
+            </option>
+            {branches.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+
           <label htmlFor="library">Library</label>
           <select
             id="library"

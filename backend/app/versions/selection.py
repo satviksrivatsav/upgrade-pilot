@@ -30,7 +30,7 @@ class SelectionError(UvError):
 def inspect_repo(path: str | Path) -> RepoInfo:
     """Validate the local repo (Task 4) and return its :class:`RepoInfo`.
 
-    Requires: is git, has local ``main`` checked out and clean, uv-managed.
+    Requires: is git, clean working tree, uv-managed, has local branches.
     Nothing is fetched, cloned, or changed in the repository.
     """
     return validate_repo(path)

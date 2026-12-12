@@ -254,10 +254,45 @@ async def test_repos_inspect_libraries_versions_current(tmp_path):
         assert rid
         assert body["path"] == str(repo.resolve())
         assert body["main_branch"] == "main"
+        assert body["current_branch"] == "main"
+        assert body["branches"] == ["main"]
 
         r = await client.get(f"/repos/{rid}/libraries")
         assert r.status_code == 200
         assert "somepkg" in r.json()["libraries"]
+
+@pytest.mark.asyncio
+async def test_repos_inspect_lists_branches_and_run_uses_selected_base_branch(tmp_path):
+    repo = make_repo(tmp_path, dep="somepkg", ver="1.0.0")
+    _git(repo, "checkout", "-b", "feature")
+    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    _git(repo, "commit", "-am", "feature")
+    _git(repo, "checkout", "main")
+    client, _store, _ = await make_client(tmp_path)
+    async with client:
+        body = (await client.post("/repos/inspect", json={"path": str(repo)})).json()
+        rid = body["id"]
+        assert set(body["branches"]) >= {"main", "feature"}
+        assert body["current_branch"] == "main"
+        r = await client.post(
+            "/runs",
+            json={
+                "repo_id": rid,
+                "dep": "somepkg",
+                "to_version": "2.0.0",
+                "direction": "upgrade",
+                "confirm_direction": True,
+                "base_branch": "feature",
+                "toggles": {"add_tests": False, "c_strict": False},
+            },
+        )
+        assert r.status_code == 200, r.text
+        run_id = r.json()["run_id"]
+        await _await_event(client, run_id, "gate1")
+        # base recorded in run.created event
+        ev = await client.get(f"/runs/{run_id}/events", params={"follow": "false"})
+        assert '"base_branch":"feature"' in ev.text.replace(" ", "")
+
 
         r = await client.get("/libraries/somepkg/versions")
         assert r.status_code == 200

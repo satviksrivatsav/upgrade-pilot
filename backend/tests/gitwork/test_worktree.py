@@ -74,22 +74,22 @@ def test_validate_repo_accepts_clean_uv_main_repo(uv_repo: Path) -> None:
     info = validate_repo(uv_repo)
     assert info.path == uv_repo.resolve()
     assert info.main_branch == "main"
-    # head is the validated original checkout, not an abstract main ref.
+    assert info.current_branch == "main"
+    assert "main" in info.branches
+    # head is the validated original checkout, not an abstract ref.
     assert info.head == git(uv_repo, "rev-parse", "HEAD").stdout.strip()
 
 
-def test_validate_repo_requires_main_checked_out(uv_repo: Path) -> None:
+def test_validate_repo_allows_clean_repo_checked_out_on_non_main_branch(uv_repo: Path) -> None:
     git(uv_repo, "checkout", "-q", "-b", "feature")
     (uv_repo / "NEXT.txt").write_text("ahead of main\n", encoding="utf-8")
     git(uv_repo, "add", "-A")
     git(uv_repo, "commit", "-qm", "ahead")
     assert git(uv_repo, "status", "--porcelain").stdout == ""
-    assert (
-        git(uv_repo, "rev-parse", "HEAD").stdout.strip()
-        != git(uv_repo, "rev-parse", "main").stdout.strip()
-    )
-    with pytest.raises(RepoValidationError, match="main"):
-        validate_repo(uv_repo)
+    info = validate_repo(uv_repo)
+    assert info.current_branch == "feature"
+    assert info.main_branch == "feature"
+    assert set(info.branches) >= {"main", "feature"}
 
 
 @pytest.mark.parametrize("kind", ["modified", "untracked"])
@@ -111,7 +111,7 @@ def test_validate_repo_rejects_non_git(tmp_path: Path) -> None:
         validate_repo(plain)
 
 
-def test_validate_repo_rejects_missing_main(tmp_path: Path) -> None:
+def test_validate_repo_accepts_repo_without_main_branch(tmp_path: Path) -> None:
     repo = tmp_path / "no-main"
     repo.mkdir()
     git(tmp_path, "init", "-b", "master", str(repo))
@@ -121,12 +121,10 @@ def test_validate_repo_rejects_missing_main(tmp_path: Path) -> None:
     (repo / "uv.lock").write_text("", encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "initial")
-    assert (
-        git(repo, "show-ref", "--verify", "refs/heads/main", check=False).returncode
-        != 0
-    )
-    with pytest.raises(RepoValidationError, match="main"):
-        validate_repo(repo)
+    info = validate_repo(repo)
+    assert info.current_branch == "master"
+    assert info.main_branch == "master"
+    assert info.branches == ("master",)
 
 
 @pytest.mark.parametrize("missing", ["pyproject.toml", "uv.lock"])
@@ -228,6 +226,22 @@ def test_create_worktree_accepts_local_commit_sha_base(
     assert wt.base == sha
     assert wt.commit == sha
     assert git(wt.path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == wt.branch
+
+def test_create_worktree_off_selected_non_main_branch(
+    uv_repo: Path, settings: Settings
+) -> None:
+    git(uv_repo, "checkout", "-b", "feature")
+    (uv_repo / "README.md").write_text("feature\n", encoding="utf-8")
+    git(uv_repo, "add", "-A")
+    git(uv_repo, "commit", "-m", "feature")
+    feature_head = git(uv_repo, "rev-parse", "feature").stdout.strip()
+    wt = create_worktree(
+        uv_repo, "run-feat", "requests", "1", "2", base="feature", settings=settings
+    )
+    assert wt.base == "feature"
+    assert wt.commit == feature_head
+    assert git(wt.path, "rev-parse", "HEAD").stdout.strip() == feature_head
+
 
 
 @pytest.mark.parametrize(

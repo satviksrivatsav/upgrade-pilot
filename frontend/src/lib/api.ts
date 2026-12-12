@@ -10,6 +10,8 @@ export interface RepoInfo {
   path: string
   main_branch: string
   head: string
+  current_branch: string
+  branches: string[]
   libraries: string[]
 }
 
@@ -37,6 +39,7 @@ export interface RunCreateRequest {
   confirmation: SelectionConfirmation
   toggles: CheckToggles
   add_tests?: boolean
+  base_branch?: string
 }
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {

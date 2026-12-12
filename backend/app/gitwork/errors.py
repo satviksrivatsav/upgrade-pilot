@@ -10,7 +10,7 @@ class GitError(GitWorkError):
 
 
 class RepoValidationError(GitWorkError, ValueError):
-    """A repository failed the up-front git/main/clean/uv checks."""
+    """A repository failed the up-front git/clean-working-tree/uv checks."""
 
 
 class WorktreeError(GitWorkError):

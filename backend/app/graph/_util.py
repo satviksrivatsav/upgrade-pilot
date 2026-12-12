@@ -24,9 +24,10 @@ def get(state: Any, key: str, default: Any = None) -> Any:
 def worktree_from_state(state: Any) -> Worktree:
     """Reconstruct a :class:`app.gitwork.Worktree` from serialized channels."""
     repo_path = Path(get(state, "repo_path", "") or ".").expanduser().resolve()
+    base = get(state, "worktree_base", "") or "main"
     repo = RepoInfo(
         path=repo_path,
-        main_branch="main",
+        main_branch=base,
         head=get(state, "worktree_repo_head", "") or "",
     )
     return Worktree(
@@ -34,6 +35,6 @@ def worktree_from_state(state: Any) -> Worktree:
         repo=repo,
         branch=get(state, "worktree_branch", "") or "",
         run_id=get(state, "run_id", "") or "",
-        base=get(state, "worktree_base", "main") or "main",
+        base=base,
         commit=get(state, "worktree_commit", "") or "",
     )
