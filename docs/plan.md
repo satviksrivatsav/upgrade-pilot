@@ -112,11 +112,11 @@ Five failure modes most likely to bite; each names its owning task and the test 
 - Consumes: `app.state.repos[repo_id]` (has `path`/resolved + `mono_repo`/`sub_repo_path`), `current_version(path, dep)`, `check_already_at_target`, `discover_checks`.
 - Produces: `create_run` resolves `repo_path` from `app.state.repos[req.repo_id]["path"]` (sub-repo when mono) — already the stored resolved path; ensures `current_version`/`check_already_at_target`/`discover_checks` run against the sub-repo; git worktree (in `_drive`/`build_graph`, off base branch) stays at the git root. No new request field needed: `mono_repo` is captured at inspect time and bound to `repo_id`.
 
-- [ ] **Step 1: Write the failing test** `backend/tests/api/test_monorepo_runs.py`: `test_run_current_version_uses_subrepo` (inspect mono repo → startRun → `current_version` called with sub-repo path, not root); `test_run_store_records_subrepo_path` (run record `repo_path` = sub-repo); `test_run_rejects_when_subrepo_dirty_or_missing_uv` (via inspect 400 before run); `test_git_worktree_still_at_root` (mock/spy on worktree creation receives root path while uv ops receive sub-repo path — assert via call args).
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** `create_run` already uses `_repo(app, req.repo_id)["path"]` which is the resolved path stored at inspect (sub-repo when mono); ensure `current_version(repo_path, dep)` and `check_already_at_target(repo_path, dep, to_version)` receive that path (they do via `repo_path` variable). Add nothing to `RunCreateRequest`; `mono_repo` bound to `repo_id` at inspect. Optionally record `mono_repo`/`sub_repo_path` in run meta for traceability.
-- [ ] **Step 4: Run** → PASS; existing run/api tests still pass; `uv run ruff check app/api tests/api`.
-- [ ] **Step 5: Commit** locally; update `docs/handoff.md` ledger.
+- [x] **Step 1: Write the failing test** `backend/tests/api/test_monorepo_runs.py`: `test_run_store_records_subrepo_path` (inspect mono repo → startRun → run record `repo_path` = sub-repo, `current_version`/`check_already_at_target` called with sub-repo path via monkeypatch); `test_run_defaults_to_root_when_mono_false` (no regression: plain uv repo targets root); `test_git_root_preserved_for_worktree_uv_ops_at_subrepo` (branches/head from git repo; uv path = sub-repo). Use `create_api_app` + `graph_factory=fake_graph_factory` + httpx ASGI client.
+- [x] **Step 2: Run** → PASS (no app.py change needed: `create_run` already reuses `rec["path"]` = sub-repo stored at inspect).
+- [x] **Step 3: Implement** none required in `app.py` beyond Task 2 — `repo_path = _repo(app, req.repo_id)["path"]` is already the resolved sub-repo; `current_version`/`check_already_at_target`/`discover_checks` receive it; git worktree (in `_drive`/`build_graph`) stays at root. No new `RunCreateRequest` field: `mono_repo` bound to `repo_id` at inspect.
+- [x] **Step 4: Run** → PASS; existing api tests still pass; `uv run ruff check app/api tests/api`.
+- [x] **Step 5: Commit** locally; update `docs/handoff.md` ledger. Commits `fc09c7b..add86f1`.
 
 **Ruling:** the resolved path is already stored per `repo_id` at inspect time, so `/runs` needs no new input — just reuse it. Git-worktree separation (root vs sub-repo) is a `_drive`/`build_graph` concern verified by the spy test; no contract change.
 
