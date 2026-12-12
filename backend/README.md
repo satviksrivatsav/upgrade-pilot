@@ -56,7 +56,7 @@ SQLite run store + disk artifacts + checkpoints + resume; **one active run per r
 `app.api.create_api_app(store=...,settings=...,artifacts_root=...,graph_factory=...,checkpointer=...)`. JSON; `extra=forbid`; no auth v1. **Terminal**: `success`,`success-with-warnings`,`needs-manual-review`,`cancelled`,`error`. **Needs-manual-review never success.** Full table in [`../README.md`](../README.md#http-api-fastapi--sse-extraforbid-no-auth-v1). Summary:
 
 - `GET /health`
-- `POST /repos/inspect` `{path}` → `RepoInfoResponse`; `GET /repos/{id}/checks`; `GET /repos/{id}/libraries`
+- `POST /repos/inspect` `{path}` (+ optional `mono_repo: true`) → `RepoInfoResponse`; for `mono_repo=true` discovers a uv-managed sub-repo under the git root (spec §15); `GET /repos/{id}/checks`; `GET /repos/{id}/libraries`
 - `GET /libraries/{dep}/versions`; `GET /libraries/{dep}/current`
 - `POST /runs` `RunCreateRequest` (`confirm_direction` required; confirmation match; 422/409); background; **one active run per repo**
 - `GET /runs`; `GET /runs/{id}`; `GET /runs/{id}/events` SSE (`since`,`follow`); `GET /runs/{id}/artifacts`; `GET /runs/{id}/evidence`; `GET /runs/{id}/patch`

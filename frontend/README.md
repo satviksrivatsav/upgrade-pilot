@@ -43,7 +43,7 @@ Source layout: `src/components/` (feature views), `src/modals/` (dialogs), `src/
 
 ## Features (Tasks 20/21)
 
-- **Repo picker**: repo path input → `POST /repos/inspect`; clear errors.
+- **Repo picker**: repo path input → `POST /repos/inspect`; clear errors. **Mono repo toggle** (off by default): when enabled, sends `{path, mono_repo: true}` and the backend discovers/validates a uv-managed sub-repo under the git root (spec §15); discovered `sub_repo_path` shown; `repo_id` binds the run to the sub-repo.
 - **Library dropdown** `GET /repos/{id}/libraries` (fallback inspect list; non-silent); **current auto-shown** `GET /libraries/{dep}/current?repo_id=`; **no manual current input**.
 - **Target**: `GET /libraries/{dep}/versions` **+ manual option**; manual validated locally (non-empty, no whitespace, ≠current) **and** backend re-validates at `POST /runs`; local version mirror of backend `app.uv.versions._compare`; already-at-target marked; **no clone URLs**.
 - **Confirmation modal labels upgrade vs downgrade** (`Confirm upgrade`/`Confirm downgrade`, dep + from→to; `direction=same` blocked); confirm → `POST /runs` `{confirm_direction:true,direction,from_version,to_version,confirmation{dep,from_version,to_version,direction},toggles,add_tests}` matching `app.api.schemas.RunCreateRequest` (extra=forbid).

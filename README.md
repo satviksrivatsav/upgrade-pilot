@@ -96,6 +96,18 @@ VITE_API_BASE=http://127.0.0.1:8000 npm run dev   # http://localhost:5173
 
 The result is a **reviewable git patch** on a worktree branch. Apply artifacts, e.g. `git am` the `format-patch/` series or `git apply migration.patch`. Nothing is pushed or merged.
 
+### Mono repo support (spec §15)
+
+A local git monorepo root may **not** itself be uv-managed, while a backend/Python sub-repo in an immediate subdirectory has its own `pyproject.toml` + `uv.lock`. Root-only validation would fail, so UpgradePilot can discover and run against that sub-repo:
+
+1. In the frontend repo picker, enable the **Mono repo** toggle (off by default) and enter the **git root** path of the monorepo.
+2. On Inspect, the backend searches **immediate subdirectories** of the root for a directory containing both `pyproject.toml` and `uv.lock`, validates that sub-repo (clean working tree, local branches, uv-managed), and returns it as the target.
+   - Exactly one candidate → used. Multiple candidates → clear error (no silent arbitrary pick). None → clear error.
+3. The run targets the discovered sub-repo for uv/pyproject/dependency operations, while the git root stays the repo for git operations (worktree off the selected base branch).
+4. `POST /repos/inspect` accepts `{"path", "mono_repo": true}` and `RepoInfoResponse` includes `mono_repo` + `sub_repo_path`. `repo_id` binds the run to the resolved sub-repo, so no `/runs` change is needed.
+
+Non-goals: no recursive/unbounded subdirectory search; no clone URLs or remote ops; no multi-sub-repo selection; clean working tree still required on the sub-repo; no change to spec §1–§14 (purely additive, §15 appended).
+
 ---
 
 ## Configuration
@@ -127,7 +139,7 @@ Mounted by `app.main.create_app` + `app.api.create_api_app`. JSON; Pydantic vali
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | `{"status":"healthy"}` |
-| `POST` | `/repos/inspect` | `{"path"}` → validate git + `main` + clean + uv; `RepoInfoResponse{id,path,main_branch,head,libraries}` |
+| `POST` | `/repos/inspect` | `{"path"}` (+ optional `{"mono_repo": true}` for a monorepo root) → validate git + `main` + clean + uv; for `mono_repo` discovers a uv-managed sub-repo under the root; `RepoInfoResponse{id,path,main_branch,head,libraries,mono_repo,sub_repo_path}` |
 | `GET` | `/repos/{repo_id}/checks` | discovered `CheckKind[]` (sorted unique); 404 unknown repo; 400 on error |
 | `GET` | `/repos/{repo_id}/libraries` | `LibrariesResponse{repo_id,libraries}` |
 | `GET` | `/libraries/{dep}/versions` | `VersionsResponse{dep,versions,cached,index}` (project index; `cached` flagged) |
