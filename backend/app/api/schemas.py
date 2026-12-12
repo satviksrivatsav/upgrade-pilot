@@ -13,6 +13,7 @@ class _Base(BaseModel):
 
 class RepoInspectRequest(_Base):
     path: str
+    mono_repo: bool = False
 
 
 class RepoInfoResponse(_Base):
@@ -23,6 +24,8 @@ class RepoInfoResponse(_Base):
     current_branch: str = ""
     branches: list[str] = Field(default_factory=list)
     libraries: list[str] = Field(default_factory=list)
+    mono_repo: bool = False
+    sub_repo_path: str = ""
 
 
 class LibrariesResponse(_Base):

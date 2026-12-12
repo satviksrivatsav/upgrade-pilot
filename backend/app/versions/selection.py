@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.contracts.enums import Direction
-from app.gitwork import validate_repo
 from app.gitwork.models import RepoInfo
+from app.gitwork.validate import validate_monorepo
 from app.uv import (
     AvailableVersions,
     UvError,
@@ -27,13 +27,17 @@ class SelectionError(UvError):
     """Raised when a selection cannot be made (invalid dep, bad target, etc.)."""
 
 
-def inspect_repo(path: str | Path) -> RepoInfo:
+def inspect_repo(path: str | Path, mono_repo: bool = False) -> RepoInfo:
     """Validate the local repo (Task 4) and return its :class:`RepoInfo`.
+
+    When ``mono_repo`` is true, discovers and validates a uv-managed python
+    sub-repo under the git root (see :func:`app.gitwork.validate.validate_monorepo`);
+    otherwise validates at the git root exactly as before.
 
     Requires: is git, clean working tree, uv-managed, has local branches.
     Nothing is fetched, cloned, or changed in the repository.
     """
-    return validate_repo(path)
+    return validate_monorepo(path, mono_repo=mono_repo)
 
 
 def list_libraries(path: str | Path) -> list[str]:
