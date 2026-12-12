@@ -96,7 +96,7 @@ def create_api_app(
         from app.versions import inspect_repo, list_libraries
 
         try:
-            info = inspect_repo(req.path)
+            info = inspect_repo(req.path, mono_repo=req.mono_repo)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         repo_id = uuid.uuid4().hex
@@ -113,6 +113,12 @@ def create_api_app(
             "current_branch": info.current_branch,
             "branches": list(info.branches),
             "libraries": libraries,
+            # Task 22 / spec §15: when mono_repo, `path` is the discovered
+            # sub-repo; record the flag + resolved sub-repo path so downstream
+            # endpoints (/runs, current-version) target the sub-repo while git
+            # ops stay at the root.
+            "mono_repo": req.mono_repo,
+            "sub_repo_path": path if req.mono_repo else "",
         }
         app.state.repos[repo_id] = rec
         return RepoInfoResponse(**rec)
@@ -304,7 +310,9 @@ def create_api_app(
                 known_branches = known_branches or list(info.branches)
                 base_branch = info.current_branch or info.main_branch
             except Exception as exc:
-                raise HTTPException(status_code=422, detail=f"base_branch required: {exc}") from exc
+                raise HTTPException(
+                    status_code=422, detail=f"base_branch required: {exc}"
+                ) from exc
         if known_branches and base_branch not in known_branches:
             raise HTTPException(
                 status_code=422,
