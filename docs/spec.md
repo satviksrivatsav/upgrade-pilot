@@ -110,3 +110,46 @@ A **backend observability layer** is added using **Pydantic Logfire** (`logfire`
 - **Secrets (hard; locked §11 + Task-22 style)**: reuse `app.llm.scrub.scrub/scrub_secrets/scrub_identity/scrub_messages`, `app.secrets.scrub`, `app.secrets.safe_subprocess_env`; existing `app.llm.middleware.RedactSensitiveHeadersMiddleware`/`RedactFilter` ordering preserved; Logfire `ScrubbingOptions` extra patterns (`*_KEY`,`*_TOKEN`,`*_SECRET`,`authorization`,`x-api-key`,`x-llm-api-key`,`api_key`,`password`,`.env`,connection strings); sensitive-header redaction; never log secrets; `send_to_logfire=False` in tests; `logfire.testing.capfire`.
 - **Config**: `LOGFIRE_TOKEN` (env only; never committed/logged; not an LLM key), `LOGFIRE_ENVIRONMENT`, `LOGFIRE_SERVICE_NAME` (`upgrade-pilot`), `LOGFIRE_SERVICE_VERSION`, `LOGFIRE_SEND_TO_LOGFIRE` (`if-token-present` default; `false` in tests), `LOGFIRE_CONSOLE`, observability enabled flag, `UPGRADE_PILOT_LLM_CAPTURE_PAYLOADS` (default false), OTLP env passthrough; **additive `Settings`**; token read from env inside observability (not stored as LLM key; nothing secret in `app.state`); `.logfire` not committed; no remote-ops change; **no new required network** (observability optional; `no silent anything` — instrumentation errors logged).
 - **TDD**; `uv run pytest -q`; `uv run ruff check .`; `ruff format`; no locked-contract change; no remote ops.
+
+## 15. Monorepo support
+
+A local git repo may contain a backend/Python sub-repo in a subdirectory with its own `pyproject.toml` + `uv.lock` (a uv-managed Python project), while the git root itself is not uv-managed. Root-only validation (`validate_repo`) then fails. UpgradePilot supports finding and validating that sub-repo so a run targets it.
+
+### 15.1 UI toggle
+
+The repo-picker panel gains a **Mono repo** toggle (off by default). When enabled:
+
+1. User enters the git root path of the monorepo.
+2. On Inspect, the backend searches subdirectories of the git root for a uv-managed Python project — a directory containing both `pyproject.toml` and `uv.lock` — prefers a backend/Python code sub-repo, validates that sub-repo (clean working tree, local branches, uv-managed), and returns it as the target.
+3. The run targets the discovered sub-repo for uv/pyproject operations while the git root remains the repo for git operations (worktree off the selected base branch).
+
+### 15.2 Contract changes
+
+`RepoInspectRequest` gains an optional `mono_repo: bool` field (default `false`, `extra=forbid` preserved).
+
+`RepoInfoResponse` gains two optional fields:
+- `mono_repo: bool` — whether sub-repo discovery was used (`false` when not).
+- `sub_repo_path: str` — absolute resolved path of the discovered sub-repo (`""` when not).
+
+All other fields unchanged; no endpoint added or removed; no pipeline, status, gate, or contract change.
+
+### 15.3 Backend behaviour
+
+- When `mono_repo=false`: behaviour unchanged — validate at the git root exactly as before (`validate_repo`).
+- When `mono_repo=true`:
+  1. Resolve the git root via `git rev-parse --show-toplevel`.
+  2. Search immediate subdirectories of the root (not recursive infinite search) for directories containing both `pyproject.toml` and `uv.lock`.
+  3. Prefer a backend/Python code sub-repo (e.g. a `backend/` or `python/` directory, or any directory whose declared project name suggests the backend service); if exactly one candidate exists, use it; if multiple, return an error asking the user to disambiguate (no silent arbitrary pick).
+  4. Validate the sub-repo as a uv-managed git project: clean working tree (on the sub-repo), local branches available, `pyproject.toml` + `uv.lock` present at the sub-repo root.
+  5. Return `RepoInfoResponse` with `path` = the sub-repo path, `mono_repo=true`, `sub_repo_path` = the sub-repo path (and `path`/`id`/branches/etc. from the sub-repo validation).
+- The git root remains the repo for git operations (worktree off base branch); uv/pyproject/dependency operations target the discovered sub-repo.
+- `/runs` uses the resolved repo path (sub-repo when `mono_repo=true`) for validation/current-version/uv ops; the git repo stays the root. `repo_id`-based runs reuse the stored resolved path.
+
+### 15.4 Non-goals
+
+- No recursive/infinite subdirectory search (bounded to immediate subdirectories; optionally one level deep but no unbounded recursion).
+- No clone URLs; no remote fetch/clone; local repo only.
+- No automatic multi-sub-repo selection or merging; single sub-repo per run.
+- Clean working tree still required on the discovered sub-repo.
+- No change to §1–§14; purely additive.
+
